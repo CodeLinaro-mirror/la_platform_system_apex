@@ -174,9 +174,7 @@ static constexpr size_t kLoopDeviceSetupAttempts = 3u;
           "com.android.runtime",
 #endif
           "com.android.tzdata",
-#ifdef RELEASE_AVF_ENABLE_EARLY_VM
           "com.android.virt",
-#endif
       };
 
       auto vendor_vndk_ver = GetProperty("ro.vndk.version", "");
