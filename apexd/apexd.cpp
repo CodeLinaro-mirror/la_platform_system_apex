@@ -46,6 +46,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <unistd.h>
 #include <utils/Trace.h>
@@ -440,6 +441,17 @@ Result<DmDevice> CreateDmLinearForPayload(const ApexFile& apex) {
   return std::move(dev);
 }
 
+/**
+ * Verifies that the APEX file resides on a physical block device.
+ */
+bool IsFileOnPhysicalBlockDevice(const std::string& path) {
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0) {
+    return false;
+  }
+  return major(st.st_dev) != 0;
+}
+
 Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
                                          const std::string& mount_point,
                                          int32_t loop_id,
@@ -520,7 +532,7 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
     linear_dev = OR_RETURN(CreateDmLinearForPayload(apex));
     mount_device = linear_dev.GetDevPath();
   } else if (IsFileBackedMountEnabled() && fs_type == "erofs" &&
-             !mount_on_verity) {
+             !mount_on_verity && IsFileOnPhysicalBlockDevice(apex.GetPath())) {
     mount_options = std::format("fsoffset={}", *apex.GetImageOffset());
     mount_device = apex.GetPath();
 #if COM_ANDROID_APEX_FLAGS_MICRODROID_NO_LOOP_DEVICE
