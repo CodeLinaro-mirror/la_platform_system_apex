@@ -36,7 +36,7 @@ fn as_error_code(err: &AApexInfoError) -> i32 {
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 /// Creates AApexInfo object when called by the executable from an APEX
 ///
 /// # Safety
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn AApexInfo_create(out: *mut *mut AApexInfo) -> i32 {
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 /// Creates AApexInfo object with the given APEX name
 ///
 /// # Safety
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn AApexInfo_createWithName(
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 /// Destroys AApexInfo object created by AApexInfo_create().
 ///
 /// # Safety
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn AApexInfo_destroy(info: *mut AApexInfo) {
     unsafe { drop(Box::from_raw(info)) };
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 /// Returns a C-string for APEX name.
 ///
 /// # Safety
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn AApexInfo_getName(info: *const AApexInfo) -> *const c_c
     unsafe { (*info).name.as_ptr() }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 /// Returns a version of the APEX.
 ///
 /// # Safety
