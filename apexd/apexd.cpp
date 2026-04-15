@@ -531,14 +531,12 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
     mount_device = linear_dev.GetDevPath();
   } else if (IsFileBackedMountEnabled() && fs_type == "erofs" &&
              !mount_on_verity && IsFileOnPhysicalBlockDevice(apex.GetPath())) {
-    std::vector<std::string> mount_option_args;
-    if (android::base::GetBoolProperty(
-            "apexd.config.erofs_file_backed_mount.use_dio", false)) {
-      mount_option_args.push_back("directio");
+    static const bool use_dio = android::base::GetBoolProperty(
+        "apexd.config.erofs_file_backed_mount.use_dio", false);
+    if (use_dio) {
+      mount_options += "directio,";
     }
-    mount_option_args.push_back(
-        std::format("fsoffset={}", *apex.GetImageOffset()));
-    mount_options = android::base::Join(mount_option_args, ',');
+    mount_options += std::format("fsoffset={}", *apex.GetImageOffset());
     mount_device = apex.GetPath();
 #if COM_ANDROID_APEX_FLAGS_MICRODROID_NO_LOOP_DEVICE
   } else if (instance.IsBlockApex(apex)) {
