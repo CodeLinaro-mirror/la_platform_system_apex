@@ -90,7 +90,7 @@ bool GetFileBackedMountEnabled() {
   // Test mount to see if the device supports file-backed mount by specifying
   // `fsoffset=` when mounting
   auto create_dir_result = CreateDirIfNeeded(kApexTestMountFolder, 0755);
-  if (!create_dir_result.ok()) {
+  if (!create_dir_result.has_value()) {
     LOG(ERROR) << "File-backed mount is disabled because fail to create the "
                   "folder for test mounting "
                << kApexTestMountFolder
@@ -101,7 +101,7 @@ bool GetFileBackedMountEnabled() {
 
   auto cleanup_mnt_folder = android::base::make_scope_guard([&]() {
     auto delete_result = DeleteDir(kApexTestMountFolder);
-    if (!delete_result.ok()) {
+    if (!delete_result.has_value()) {
       LOG(ERROR) << "Failed to delete the folder for test mounting "
                  << kApexTestMountFolder
                  << " , error: " << delete_result.error();

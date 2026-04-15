@@ -585,7 +585,7 @@ std::vector<std::string> ApexImageManager::GetAllImages() const {
   std::vector<std::string> images;
   auto metadata_path = GetApexStorageMetadataPath();
   auto metadata = ApexStorageMetadata_Load(metadata_path);
-  if (metadata.ok()) {
+  if (metadata.has_value()) {
     images.reserve(metadata->images_size());
     for (const auto& image : metadata->images()) {
       images.emplace_back(image.image_name());
@@ -623,14 +623,15 @@ Result<void> ApexImageManager::RemoveUnreferencedImages() const {
 void ApexImageManager::ClearDeletedImageNames() const {
   auto metadata_path = GetApexStorageMetadataPath();
   auto metadata = ApexStorageMetadata_Load(metadata_path);
-  if (!metadata.ok()) {
+  if (!metadata.has_value()) {
     LOG(ERROR) << "Failed to load APEX Storage Metadata: " << metadata.error();
   }
   if (metadata->deleted_images().empty()) {
     return;
   }
   metadata->clear_deleted_images();
-  if (auto st = ApexStorageMetadata_Save(*metadata, metadata_path); !st.ok()) {
+  if (auto st = ApexStorageMetadata_Save(*metadata, metadata_path);
+      !st.has_value()) {
     LOG(ERROR) << "Failed to save APEX Storage Metadata: " << st.error();
   }
 }

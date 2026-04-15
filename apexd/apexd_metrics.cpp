@@ -52,7 +52,7 @@ void SendApexInstallationEndedAtom(const std::string& package_path,
     return;
   }
   Result<std::string> hash = CalculateSha256(package_path);
-  if (!hash.ok()) {
+  if (!hash.has_value()) {
     LOG(WARNING) << "Unable to get sha256 of ApexFile: " << hash.error();
     return;
   }
@@ -107,7 +107,7 @@ void InstallRequestedEvent::AddFiles(std::span<const ApexFile> files) {
       continue;
     }
 
-    if (auto result = CalculateSha256(file_path); result.ok()) {
+    if (auto result = CalculateSha256(file_path); result.has_value()) {
       info.file_hash = result.value();
     } else {
       LOG(WARNING) << "Unable to get sha256 of " << file_path << ": "
@@ -115,7 +115,7 @@ void InstallRequestedEvent::AddFiles(std::span<const ApexFile> files) {
       continue;
     }
 
-    if (auto result = repo.GetPartition(file); result.ok()) {
+    if (auto result = repo.GetPartition(file); result.has_value()) {
       info.partition = result.value();
     } else {
       LOG(WARNING) << "Failed to get partition of " << file_path << ": "

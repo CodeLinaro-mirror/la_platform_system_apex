@@ -128,7 +128,7 @@ void CheckInitRc(const std::string& apex_dir, const ApexManifest& manifest,
   for (const auto& c :
        init::FilterVersionedConfigs(init_configs, sdk_version)) {
     auto result = parser.ParseConfigFile(c);
-    if (!result.ok()) {
+    if (!result.has_value()) {
       LOG(FATAL) << result.error();
     }
   }

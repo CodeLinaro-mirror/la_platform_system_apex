@@ -120,7 +120,7 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
     image_size = entry.uncompressed_length;
 
     auto fs_type_result = RetrieveFsType(fd, image_offset.value());
-    if (!fs_type_result.ok()) {
+    if (!fs_type_result.has_value()) {
       return Error() << "Failed to retrieve filesystem type for " << path
                      << ": " << fs_type_result.error();
     }
@@ -156,7 +156,7 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
   }
 
   Result<ApexManifest> manifest = ParseManifest(manifest_content);
-  if (!manifest.ok()) {
+  if (!manifest.has_value()) {
     return manifest.error();
   }
 
@@ -281,7 +281,7 @@ Result<std::unique_ptr<uint8_t[]>> VerifyVbMeta(const ApexFile& apex,
 
   Result<std::span<const uint8_t>> st =
       VerifyVbMetaSignature(apex, vbmeta_buf.get(), footer.vbmeta_size);
-  if (!st.ok()) {
+  if (!st.has_value()) {
     return st.error();
   }
 
@@ -356,25 +356,25 @@ Result<ApexVerityData> ApexFile::VerifyApexVerity(
   }
 
   Result<std::unique_ptr<AvbFooter>> footer = GetAvbFooter(*this, fd);
-  if (!footer.ok()) {
+  if (!footer.has_value()) {
     return footer.error();
   }
 
   Result<std::unique_ptr<uint8_t[]>> vbmeta_data =
       VerifyVbMeta(*this, fd, **footer, public_key);
-  if (!vbmeta_data.ok()) {
+  if (!vbmeta_data.has_value()) {
     return vbmeta_data.error();
   }
 
   Result<const AvbHashtreeDescriptor*> descriptor =
       FindDescriptor(vbmeta_data->get(), (*footer)->vbmeta_size);
-  if (!descriptor.ok()) {
+  if (!descriptor.has_value()) {
     return descriptor.error();
   }
 
   Result<std::unique_ptr<AvbHashtreeDescriptor>> verified_descriptor =
       VerifyDescriptor(*descriptor);
-  if (!verified_descriptor.ok()) {
+  if (!verified_descriptor.has_value()) {
     return verified_descriptor.error();
   }
   verity_data.desc = std::move(*verified_descriptor);

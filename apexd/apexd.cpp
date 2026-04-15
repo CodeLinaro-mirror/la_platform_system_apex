@@ -271,7 +271,7 @@ Result<void> RemovePreviouslyActiveApexFiles(
   auto all_active_apex_files =
       FindFilesBySuffix(gConfig->active_apex_data_dir, {kApexPackageSuffix});
 
-  if (!all_active_apex_files.ok()) {
+  if (!all_active_apex_files.has_value()) {
     return all_active_apex_files.error();
   }
 
@@ -282,7 +282,7 @@ Result<void> RemovePreviouslyActiveApexFiles(
     }
 
     Result<ApexFile> apex_file = ApexFile::Open(path);
-    if (!apex_file.ok()) {
+    if (!apex_file.has_value()) {
       return apex_file.error();
     }
     const std::string& package_name = apex_file->GetManifest().name();
@@ -332,7 +332,7 @@ Result<void> VerifyMountedImage(const ApexFile& apex,
   // outer .apex container.
   Result<ApexManifest> verified_manifest =
       ReadManifest(mount_point + "/" + kManifestFilenamePb);
-  if (!verified_manifest.ok()) {
+  if (!verified_manifest.has_value()) {
     return verified_manifest.error();
   }
   if (!MessageDifferencer::Equals(*verified_manifest, apex.GetManifest())) {
@@ -357,7 +357,7 @@ Result<loop::LoopbackDeviceUniqueFd> CreateLoopForApex(const ApexFile& apex,
         loop::CreateAndConfigureLoopDevice(
             full_path, apex.GetImageOffset().value(),
             apex.GetImageSize().value(), loop_id);
-    if (ret.ok()) {
+    if (ret.has_value()) {
       loopback_device = std::move(*ret);
       break;
     }
@@ -490,7 +490,7 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
   // finds an empty directory under /apex, it's not a problem and apexd can use
   // it.
   auto exists = PathExists(mount_point);
-  if (!exists.ok()) {
+  if (!exists.has_value()) {
     return exists.error();
   }
   if (!*exists && mkdir(mount_point.c_str(), kMkdirMode) != 0) {
@@ -548,7 +548,7 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
   // Step 3. Wrap the block device with dm-verity (optional)
 
   auto verity_data = apex.VerifyApexVerity(apex.GetBundledPublicKey());
-  if (!verity_data.ok()) {
+  if (!verity_data.has_value()) {
     return Error() << "Failed to verify Apex Verity data for " << full_path
                    << ": " << verity_data.error();
   }
@@ -571,9 +571,9 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
                           /* restart_on_corruption = */ !verify_image);
     Result<DmDevice> verity_dev_res =
         CreateDmDevice(device_name, *verity_table, reuse_device);
-    if (!verity_dev_res.ok()) {
+    if (!verity_dev_res.has_value()) {
       // verify root digest for better debugging
-      if (auto st = VerifyVerityRootDigest(apex); !st.ok()) {
+      if (auto st = VerifyVerityRootDigest(apex); !st.has_value()) {
         LOG(ERROR) << "Failed to verify root digest with " << full_path << ": "
                    << st.error();
       }
@@ -609,7 +609,7 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
   // Step 5. After mounting, verify the mounted image
 
   auto status = VerifyMountedImage(apex, mount_point);
-  if (!status.ok()) {
+  if (!status.has_value()) {
     if (umount2(mount_point.c_str(), UMOUNT_NOFOLLOW) != 0) {
       PLOG(ERROR) << "Failed to umount " << mount_point;
     }
@@ -712,13 +712,13 @@ Result<void> Unmount(const MountedApexData& data, bool deferred) {
   // spawned mount namespace, e.g. zygote)
   // Let's log errors and move on.
   if (!data.verity_name.empty()) {
-    if (auto st = DeleteDmDevice(data.verity_name, deferred); !st.ok()) {
+    if (auto st = DeleteDmDevice(data.verity_name, deferred); !st.has_value()) {
       LOG(ERROR) << "Failed to delete DM device " << data.verity_name << ": "
                  << st.error();
     }
   }
   if (!data.linear_name.empty()) {
-    if (auto st = DeleteDmDevice(data.linear_name, deferred); !st.ok()) {
+    if (auto st = DeleteDmDevice(data.linear_name, deferred); !st.has_value()) {
       LOG(ERROR) << "Failed to delete DM device " << data.linear_name << ": "
                  << st.error();
     }
@@ -738,7 +738,8 @@ auto RunVerifyFnInsideTempMounts(std::span<const ApexFile> apex_files,
   std::vector<MountedApexData> mounted_data;
   auto guard = android::base::make_scope_guard([&]() {
     for (const auto& data : mounted_data) {
-      if (auto result = Unmount(data, /*deferred=*/false); !result.ok()) {
+      if (auto result = Unmount(data, /*deferred=*/false);
+          !result.has_value()) {
         LOG(WARNING) << "Failed to unmount " << data.mount_point << ": "
                      << result.error();
       }
@@ -787,7 +788,7 @@ Result<std::vector<ApexFile>> OpenApexFiles(
   std::vector<ApexFile> ret;
   for (const std::string& path : paths) {
     Result<ApexFile> apex_file = ApexFile::Open(path);
-    if (!apex_file.ok()) {
+    if (!apex_file.has_value()) {
       return apex_file.error();
     }
     ret.emplace_back(std::move(*apex_file));
@@ -799,7 +800,7 @@ Result<void> ValidateStagingShimApex(const ApexFile& to) {
   using android::base::StringPrintf;
   auto system_shim = ApexFile::Open(
       StringPrintf("%s/%s", kApexPackageSystemDir, shim::kSystemShimApexName));
-  if (!system_shim.ok()) {
+  if (!system_shim.has_value()) {
     return system_shim.error();
   }
   auto verify_fn = [&](const std::string& system_apex_path) {
@@ -859,12 +860,12 @@ Result<void> VerifyPackageBoot(const ApexFile& apex_file) {
     // it here since it only runs during CTS tests and will never be triggered
     // during normal flow.
     const auto& result = ValidateStagingShimApex(apex_file);
-    if (!result.ok()) {
+    if (!result.has_value()) {
       return result;
     }
   }
 
-  if (auto result = VerifyVndkVersion(apex_file); !result.ok()) {
+  if (auto result = VerifyVndkVersion(apex_file); !result.has_value()) {
     return result;
   }
 
@@ -928,7 +929,7 @@ Result<VerificationResult> VerifyPackagesStagedInstall(
     auto child_session_ids = session.GetChildSessionIds();
     auto staged_apex_files = OpenApexFilesInSessionDirs(
         session_id, {child_session_ids.begin(), child_session_ids.end()});
-    if (staged_apex_files.ok()) {
+    if (staged_apex_files.has_value()) {
       std::ranges::move(*staged_apex_files, std::back_inserter(all_apex_files));
     } else {
       // Let's not abort with a previously staged session
@@ -956,7 +957,7 @@ Result<void> DeleteBackup() {
     return GetImageManager()->UpdateApexList(ApexListType::BACKUP, {});
   }
   auto exists = PathExists(std::string(kApexBackupDir));
-  if (!exists.ok()) {
+  if (!exists.has_value()) {
     return Error() << "Can't clean " << kApexBackupDir << " : "
                    << exists.error();
   }
@@ -972,13 +973,13 @@ Result<void> BackupActivePackages() {
 
   // Previous restore might've delete backups folder.
   auto create_status = CreateDirIfNeeded(kApexBackupDir, 0700);
-  if (!create_status.ok()) {
+  if (!create_status.has_value()) {
     return Error() << "Backup failed : " << create_status.error();
   }
 
   auto apex_active_exists =
       PathExists(std::string(gConfig->active_apex_data_dir));
-  if (!apex_active_exists.ok()) {
+  if (!apex_active_exists.has_value()) {
     return Error() << "Backup failed : " << apex_active_exists.error();
   }
   if (!*apex_active_exists) {
@@ -989,12 +990,12 @@ Result<void> BackupActivePackages() {
 
   auto active_packages =
       FindFilesBySuffix(gConfig->active_apex_data_dir, {kApexPackageSuffix});
-  if (!active_packages.ok()) {
+  if (!active_packages.has_value()) {
     return Error() << "Backup failed : " << active_packages.error();
   }
 
   auto cleanup_status = DeleteBackup();
-  if (!cleanup_status.ok()) {
+  if (!cleanup_status.has_value()) {
     return Error() << "Backup failed : " << cleanup_status.error();
   }
 
@@ -1006,7 +1007,7 @@ Result<void> BackupActivePackages() {
 
   auto deleter = []() {
     auto result = DeleteDirContent(std::string(kApexBackupDir));
-    if (!result.ok()) {
+    if (!result.has_value()) {
       LOG(ERROR) << "Failed to cleanup " << kApexBackupDir << " : "
                  << result.error();
     }
@@ -1015,7 +1016,7 @@ Result<void> BackupActivePackages() {
 
   for (const std::string& path : *active_packages) {
     Result<ApexFile> apex_file = ApexFile::Open(path);
-    if (!apex_file.ok()) {
+    if (!apex_file.has_value()) {
       return Error() << "Backup failed : " << apex_file.error();
     }
     const auto& dest_path = backup_path_fn(*apex_file);
@@ -1032,7 +1033,7 @@ Result<void> RestoreActivePackages() {
   LOG(DEBUG) << "Initializing  restore of " << gConfig->active_apex_data_dir;
 
   auto backup_exists = PathExists(std::string(kApexBackupDir));
-  if (!backup_exists.ok()) {
+  if (!backup_exists.has_value()) {
     return backup_exists.error();
   }
   if (!*backup_exists) {
@@ -1048,7 +1049,7 @@ Result<void> RestoreActivePackages() {
              << gConfig->active_apex_data_dir;
   auto delete_status =
       DeleteDirContent(std::string(gConfig->active_apex_data_dir));
-  if (!delete_status.ok()) {
+  if (!delete_status.has_value()) {
     return delete_status;
   }
 
@@ -1141,7 +1142,7 @@ Result<void> MountPackage(const ApexFile& apex, const std::string& mount_point,
                           bool reuse_device) {
   auto ret = MountPackageImpl(apex, mount_point, loop_id, device_name,
                               /* verify_image = */ false, reuse_device);
-  if (!ret.ok()) {
+  if (!ret.has_value()) {
     return ret.error();
   }
 
@@ -1164,7 +1165,7 @@ Result<void> CheckBundledPublicKeyMatchesPreinstalled(const ApexFile& apex) {
     return Error() << "public key doesn't match the pre-installed one";
   }
   if (ApexFileRepository::IsBrandNewApexEnabled()) {
-    if (VerifyBrandNewPackageAgainstPreinstalled(apex).ok()) {
+    if (VerifyBrandNewPackageAgainstPreinstalled(apex).has_value()) {
       return {};
     }
   }
@@ -1228,7 +1229,7 @@ Result<void> ActivatePackageImpl(const ApexFile& apex_file, int32_t loop_id,
       !ApexFileRepository::GetInstance().IsPreInstalledApex(apex_file)) {
     // This is not cheap for shim apex, but it is fine here since we have
     // upgraded shim apex only during CTS tests.
-    if (auto st = VerifyPackageBoot(apex_file); !st.ok()) {
+    if (auto st = VerifyPackageBoot(apex_file); !st.has_value()) {
       return Error() << "Failed to validate shim apex: " << apex_file.GetPath()
                      << ": " << st.error();
     }
@@ -1262,7 +1263,7 @@ Result<void> ActivatePackageImpl(const ApexFile& apex_file, int32_t loop_id,
   if (!version_found_mounted) {
     auto mount_status = MountPackage(apex_file, mount_point, loop_id,
                                      device_name, reuse_device);
-    if (!mount_status.ok()) {
+    if (!mount_status.has_value()) {
       return mount_status;
     }
   }
@@ -1273,7 +1274,7 @@ Result<void> ActivatePackageImpl(const ApexFile& apex_file, int32_t loop_id,
         return apexd_private::BindMount(
             apexd_private::GetActiveMountPoint(manifest), mount_point);
       });
-  if (!st.ok()) {
+  if (!st.has_value()) {
     return Error() << "Failed to update package " << manifest.name()
                    << " to version " << manifest.version() << " : "
                    << st.error();
@@ -1291,7 +1292,7 @@ Result<void> ActivatePackage(const std::string& full_path) {
   LOG(INFO) << "Trying to activate " << full_path;
 
   Result<ApexFile> apex_file = ApexFile::Open(full_path);
-  if (!apex_file.ok()) {
+  if (!apex_file.has_value()) {
     return apex_file.error();
   }
   return ActivatePackageImpl(*apex_file, loop::kFreeLoopId,
@@ -1303,7 +1304,7 @@ Result<void> DeactivatePackage(const std::string& full_path) {
   LOG(INFO) << "Trying to deactivate " << full_path;
 
   Result<ApexFile> apex_file = ApexFile::Open(full_path);
-  if (!apex_file.ok()) {
+  if (!apex_file.has_value()) {
     return apex_file.error();
   }
 
@@ -1328,7 +1329,7 @@ Result<std::vector<std::string>> ScanApexFilesInSessionDirs(
                                    "/session_" + std::to_string(id_to_scan);
     Result<std::vector<std::string>> scan =
         FindFilesBySuffix(session_dir_path, {kApexPackageSuffix});
-    if (!scan.ok()) {
+    if (!scan.has_value()) {
       return scan.error();
     }
     if (scan->size() != 1) {
@@ -1383,7 +1384,7 @@ std::vector<ApexFile> GetActivePackages() {
         }
 
         Result<ApexFile> apex_file = ApexFile::Open(data.full_path);
-        if (!apex_file.ok()) {
+        if (!apex_file.has_value()) {
           return;
         }
         ret.emplace_back(std::move(*apex_file));
@@ -1450,7 +1451,7 @@ std::vector<ApexFile> GetFactoryPackages() {
   const auto& file_repository = ApexFileRepository::GetInstance();
   for (const auto& ref : file_repository.GetPreInstalledApexFiles()) {
     Result<ApexFile> apex_file = ApexFile::Open(ref.get().GetPath());
-    if (!apex_file.ok()) {
+    if (!apex_file.has_value()) {
       LOG(ERROR) << apex_file.error();
       continue;
     }
@@ -1475,7 +1476,7 @@ std::vector<ApexFile> GetFactoryPackages() {
 Result<void> AbortStagedSession(int session_id) REQUIRES(!gInstallLock) {
   auto install_guard = std::scoped_lock{gInstallLock};
   auto session = gSessionManager->GetSession(session_id);
-  if (!session.ok()) {
+  if (!session.has_value()) {
     return Error() << "No session found with id " << session_id;
   }
 
@@ -1486,7 +1487,7 @@ Result<void> AbortStagedSession(int session_id) REQUIRES(!gInstallLock) {
       if (UsesPinnedApex()) {
         for (const auto& image : session->GetApexImages()) {
           auto result = GetImageManager()->DeleteImage(image);
-          if (!result.ok()) {
+          if (!result.has_value()) {
             // There's not much we can do with error. Let's log it. On boot
             // completion, dangling images (not referenced by any) will be
             // deleted anyway.
@@ -1626,9 +1627,9 @@ ActivationResult ActivateApexPackages(ActivationContext& ctx,
   }
 
   ForEachParallel(worker_num, 0uz, apex_cnt, [&](size_t index) {
-    if (results[index].ok()) {
+    if (results[index].has_value()) {
       auto status = ActivateApex(*results[index], mode, index);
-      if (!status.ok()) {
+      if (!status.has_value()) {
         results[index] = status.error();
       }
     }
@@ -1637,7 +1638,7 @@ ActivationResult ActivateApexPackages(ActivationContext& ctx,
   ActivationResult activation_result;
   for (size_t i = 0; i < apex_cnt; ++i) {
     auto& res = results[i];
-    if (res.ok()) {
+    if (res.has_value()) {
       activation_result.activated.push_back(*res);
     } else {
       LOG(ERROR) << res.error();
@@ -1651,12 +1652,13 @@ ActivationResult ActivateApexPackages(ActivationContext& ctx,
             << " packages. duration=" << t;
 
   if (!activation_result.ok()) {
-    std::string error_message = StringPrintf("Failed to activate packages: %s",
-                                             activation_result.error().c_str());
+    std::string error_message =
+        StringPrintf("Failed to activate packages: %s",
+                     activation_result.error_message.c_str());
     LOG(ERROR) << error_message;
     if (revert_on_error) {
       if (auto st = RevertActiveSessionsAndReboot("", error_message);
-          !st.ok()) {
+          !st.has_value()) {
         LOG(ERROR) << "Failed to revert : " << st.error();
       }
     }
@@ -1666,7 +1668,7 @@ ActivationResult ActivateApexPackages(ActivationContext& ctx,
                                      /*revert_on_error=*/false,
                                      /*fallback_on_error=*/false);
       if (!st.ok()) {
-        LOG(ERROR) << st.error();
+        LOG(ERROR) << st.error_message;
       }
       // Treat fallback to pre-installed APEXes as a change of the active APEX,
       // since we are already in a pretty dire situation, so it's better if we
@@ -1696,7 +1698,7 @@ Result<void> SnapshotDataDirectory(const std::string& base_dir,
       StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
                    rollback_id, pre_restore ? kPreRestoreSuffix : "");
   const Result<void> result = CreateDirIfNeeded(rollback_path, 0700);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return Error() << "Failed to create snapshot directory for rollback "
                    << rollback_id << " : " << result.error();
   }
@@ -1723,15 +1725,15 @@ Result<void> RestoreDataDirectory(const std::string& base_dir,
   auto to_path = StringPrintf("%s/%s/%s", base_dir.c_str(), kApexDataSubDir,
                               apex_name.c_str());
   Result<void> result = ReplaceFiles(from_path, to_path);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return result;
   }
   result = RestoreconPath(to_path);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return result;
   }
   result = DeleteDir(from_path);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     LOG(ERROR) << "Failed to delete the snapshot: " << result.error();
   }
   return {};
@@ -1743,7 +1745,7 @@ void SnapshotOrRestoreDeIfNeeded(const std::string& base_dir,
     for (const auto& apex_name : session.GetApexNames()) {
       Result<void> result =
           SnapshotDataDirectory(base_dir, session.GetRollbackId(), apex_name);
-      if (!result.ok()) {
+      if (!result.has_value()) {
         LOG(ERROR) << "Snapshot failed for " << apex_name << ": "
                    << result.error();
       }
@@ -1757,7 +1759,7 @@ void SnapshotOrRestoreDeIfNeeded(const std::string& base_dir,
       }
       Result<void> result =
           RestoreDataDirectory(base_dir, session.GetRollbackId(), apex_name);
-      if (!result.ok()) {
+      if (!result.has_value()) {
         LOG(ERROR) << "Restore of data failed for " << apex_name << ": "
                    << result.error();
       }
@@ -1776,7 +1778,7 @@ void SnapshotOrRestoreDeSysData() {
 int SnapshotOrRestoreDeUserData() {
   auto user_dirs = GetDeUserDirs();
 
-  if (!user_dirs.ok()) {
+  if (!user_dirs.has_value()) {
     LOG(ERROR) << "Error reading dirs " << user_dirs.error();
     return 1;
   }
@@ -1815,7 +1817,7 @@ Result<void> DestroyDeSnapshots(const int rollback_id) {
   DestroySnapshots(kDeSysDataDir, rollback_id);
 
   auto user_dirs = GetDeUserDirs();
-  if (!user_dirs.ok()) {
+  if (!user_dirs.has_value()) {
     return Error() << "Error reading user dirs " << user_dirs.error();
   }
 
@@ -1841,7 +1843,7 @@ Result<void> DestroyCeSnapshotsNotSpecified(
   auto snapshot_root =
       StringPrintf("%s/%d/%s", kCeDataDir, user_id, kApexSnapshotSubDir);
   auto snapshot_dirs = GetSubdirs(snapshot_root);
-  if (!snapshot_dirs.ok()) {
+  if (!snapshot_dirs.has_value()) {
     return Error() << "Error reading snapshot dirs " << snapshot_dirs.error();
   }
 
@@ -1853,7 +1855,7 @@ Result<void> DestroyCeSnapshotsNotSpecified(
         std::find(retain_rollback_ids.begin(), retain_rollback_ids.end(),
                   snapshot_id) == retain_rollback_ids.end()) {
       Result<void> result = DeleteDir(snapshot_dir);
-      if (!result.ok()) {
+      if (!result.has_value()) {
         return Error() << "Destroy CE snapshot failed for " << snapshot_dir
                        << " : " << result.error();
       }
@@ -1867,11 +1869,12 @@ void RestorePreRestoreSnapshotsIfPresent(const std::string& base_dir,
   auto pre_restore_snapshot_path =
       StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
                    session.GetRollbackId(), kPreRestoreSuffix);
-  if (auto st = PathExists(pre_restore_snapshot_path); st.ok() && st.value()) {
+  if (auto st = PathExists(pre_restore_snapshot_path);
+      st.has_value() && st.value()) {
     for (const auto& apex_name : session.GetApexNames()) {
       Result<void> result = RestoreDataDirectory(
           base_dir, session.GetRollbackId(), apex_name, true /* pre_restore */);
-      if (!result.ok()) {
+      if (!result.has_value()) {
         LOG(ERROR) << "Restore of pre-restore snapshot failed for " << apex_name
                    << ": " << result.error();
       }
@@ -1883,7 +1886,7 @@ void RestoreDePreRestoreSnapshotsIfPresent(const ApexSession& session) {
   RestorePreRestoreSnapshotsIfPresent(kDeSysDataDir, session);
 
   auto user_dirs = GetDeUserDirs();
-  if (!user_dirs.ok()) {
+  if (!user_dirs.has_value()) {
     LOG(ERROR) << "Error reading user dirs to restore pre-restore snapshots"
                << user_dirs.error();
     return;
@@ -1900,7 +1903,7 @@ void DeleteDePreRestoreSnapshots(const std::string& base_dir,
       StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
                    session.GetRollbackId(), kPreRestoreSuffix);
   Result<void> result = DeleteDir(pre_restore_snapshot_path);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     LOG(ERROR) << "Deletion of pre-restore snapshot failed: " << result.error();
   }
 }
@@ -1909,7 +1912,7 @@ void DeleteDePreRestoreSnapshots(const ApexSession& session) {
   DeleteDePreRestoreSnapshots(kDeSysDataDir, session);
 
   auto user_dirs = GetDeUserDirs();
-  if (!user_dirs.ok()) {
+  if (!user_dirs.has_value()) {
     LOG(ERROR) << "Error reading user dirs to delete pre-restore snapshots"
                << user_dirs.error();
     return;
@@ -1949,7 +1952,7 @@ Result<std::vector<std::string>> TryActivateStagedSession(
     auto unmap_devices = base::make_scope_guard([&]() {
       for (const auto& image : images) {
         auto unmap = image_manager->UnmapImageIfExists(image);
-        if (!unmap.ok()) {
+        if (!unmap.has_value()) {
           LOG(ERROR) << unmap.error();
         }
       }
@@ -1992,7 +1995,7 @@ Result<std::vector<std::string>> TryActivateStagedSession(
   } else {
     auto apexes = OR_RETURN(ScanSessionApexFiles(session));
     auto packages = StagePackagesImpl(apexes);
-    if (!packages.ok()) {
+    if (!packages.has_value()) {
       return Error() << "Activation failed for packages "
                      << base::Join(apexes, ", ") << ": " << packages.error();
     }
@@ -2013,7 +2016,7 @@ void ActivateStagedSessions(ActivationContext& ctx,
     session.SetErrorMessage(message);
     LOG(WARNING) << "Marking session " << session.GetId() << " as failed.";
     auto st = session.UpdateStateAndCommit(SessionState::ACTIVATION_FAILED);
-    if (!st.ok()) {
+    if (!st.has_value()) {
       LOG(WARNING) << "Failed to mark session " << session.GetId()
                    << " as failed : " << st.error();
     }
@@ -2051,7 +2054,7 @@ void ActivateStagedSessions(ActivationContext& ctx,
   for (ApexSession& session : sessions_to_activate) {
     auto session_id = session.GetId();
     auto packages = TryActivateStagedSession(session);
-    if (!packages.ok()) {
+    if (!packages.has_value()) {
       fail(session, packages.error().message());
       continue;
     }
@@ -2061,7 +2064,7 @@ void ActivateStagedSessions(ActivationContext& ctx,
     ctx.changed_active_apexes.insert_range(*packages);
 
     auto st = session.UpdateStateAndCommit(SessionState::ACTIVATED);
-    if (!st.ok()) {
+    if (!st.has_value()) {
       LOG(ERROR) << "Failed to mark " << session
                  << " as activated : " << st.error();
     }
@@ -2090,7 +2093,7 @@ Result<std::vector<std::string>> StagePackagesImpl(
 
   // 1) Verify all packages.
   Result<std::vector<ApexFile>> apex_files = OpenApexFiles(tmp_paths);
-  if (!apex_files.ok()) {
+  if (!apex_files.has_value()) {
     return apex_files.error();
   }
   for (const ApexFile& apex_file : *apex_files) {
@@ -2099,7 +2102,7 @@ Result<std::vector<std::string>> StagePackagesImpl(
       continue;
     }
     Result<void> result = VerifyPackageBoot(apex_file);
-    if (!result.ok()) {
+    if (!result.has_value()) {
       return result.error();
     }
   }
@@ -2107,7 +2110,7 @@ Result<std::vector<std::string>> StagePackagesImpl(
   // Make sure that kActiveApexPackagesDataDir exists.
   auto create_dir_status =
       CreateDirIfNeeded(std::string(gConfig->active_apex_data_dir), 0755);
-  if (!create_dir_status.ok()) {
+  if (!create_dir_status.has_value()) {
     return create_dir_status.error();
   }
 
@@ -2170,7 +2173,7 @@ Result<void> UnstagePackages(const std::vector<std::string>& paths) {
   // Ensure the input paths are APEX files, but not pre-installed.
   for (const std::string& path : paths) {
     auto apex = ApexFile::Open(path);
-    if (!apex.ok()) {
+    if (!apex.has_value()) {
       return apex.error();
     }
     if (ApexFileRepository::GetInstance().IsPreInstalledApex(*apex)) {
@@ -2222,7 +2225,7 @@ void MarkSessions(std::vector<ApexSession>& sessions,
     auto st = session.UpdateStateAndCommit(state);
     LOG(DEBUG) << "Marking " << session << " as "
                << SessionState_State_Name(state);
-    if (!st.ok()) {
+    if (!st.has_value()) {
       LOG(WARNING) << "Failed to mark session " << session << " as "
                    << SessionState_State_Name(state) << ": " << st.error();
     }
@@ -2277,7 +2280,7 @@ Result<void> RevertActiveSessions(const std::string& crashing_native_process,
     }
     auto status =
         session.UpdateStateAndCommit(SessionState::REVERT_IN_PROGRESS);
-    if (!status.ok()) {
+    if (!status.has_value()) {
       return Error() << "Revert of session " << session
                      << " failed : " << status.error();
     }
@@ -2287,13 +2290,13 @@ Result<void> RevertActiveSessions(const std::string& crashing_native_process,
 
   if (UsesPinnedApex()) {
     auto st = GetImageManager()->RestoreApexList();
-    if (!st.ok()) {
+    if (!st.has_value()) {
       MarkSessions(active_sessions, SessionState::REVERT_FAILED);
       return st;
     }
   } else if (!gSupportsFsCheckpoints) {
     auto st = RestoreActivePackages();
-    if (!st.ok()) {
+    if (!st.has_value()) {
       MarkSessions(active_sessions, SessionState::REVERT_FAILED);
       return st;
     }
@@ -2332,7 +2335,7 @@ Result<void> RevertActiveSessionsAndReboot(
     const std::string& crashing_native_process,
     const std::string& error_message) {
   auto status = RevertActiveSessions(crashing_native_process, error_message);
-  if (!status.ok()) {
+  if (!status.has_value()) {
     return status;
   }
   LOG(ERROR) << "Successfully reverted. Time to reboot device.";
@@ -2346,7 +2349,7 @@ Result<void> RevertActiveSessionsAndReboot(
     if (gInFsCheckpointMode) {
       auto result = gVoldService->AbortChanges(/*message=*/"apexd_initiated",
                                                /*retry=*/false);
-      if (!result.ok()) {
+      if (!result.has_value()) {
         LOG(ERROR) << result.error();
       }
     }
@@ -2357,7 +2360,7 @@ Result<void> RevertActiveSessionsAndReboot(
     // because vold hasn't started. apexd-bootstrap must therefore perform it
     // on its own.
     auto result = AbortChanges();
-    if (!result.ok()) {
+    if (!result.has_value()) {
       LOG(ERROR) << "Failed to abort checkpoint: " << result.error();
     }
   }
@@ -2369,7 +2372,8 @@ Result<void> RevertActiveSessionsAndReboot(
 void PrepareResources(size_t loop_device_cnt,
                       const std::vector<std::string>& apex_names) {
   LOG(INFO) << "Need to pre-allocate " << loop_device_cnt << " loop devices";
-  if (auto res = loop::PreAllocateLoopDevices(loop_device_cnt); !res.ok()) {
+  if (auto res = loop::PreAllocateLoopDevices(loop_device_cnt);
+      !res.has_value()) {
     LOG(ERROR) << "Failed to pre-allocate loop devices : " << res.error();
   }
 
@@ -2404,7 +2408,7 @@ void ProcessSessions(ActivationContext& ctx) {
   if (std::ranges::any_of(sessions, [](const auto& session) {
         return session.GetState() == SessionState::REVERT_IN_PROGRESS;
       })) {
-    if (auto status = RevertActiveSessions("", ""); !status.ok()) {
+    if (auto status = RevertActiveSessions("", ""); !status.has_value()) {
       LOG(ERROR) << "Failed to resume revert : " << status.error();
     }
   } else {
@@ -2417,7 +2421,7 @@ std::vector<ApexFile> ScanDataApexFiles(ApexImageManager* manager) {
   ATRACE_NAME("ScanDataApexFiles");
   base::Timer t;
   auto image_list = manager->GetApexList(ApexListType::ACTIVE);
-  if (!image_list.ok()) {
+  if (!image_list.has_value()) {
     LOG(ERROR) << "Failed to get active image list : " << image_list.error();
     return {};
   }
@@ -2426,12 +2430,12 @@ std::vector<ApexFile> ScanDataApexFiles(ApexImageManager* manager) {
   for (const auto& entry : *image_list) {
     auto path = manager->MapImage(entry.image_name);
     // Log error and keep searching for active apexes
-    if (!path.ok()) {
+    if (!path.has_value()) {
       LOG(ERROR) << "Skip " << entry.image_name << ": " << path.error();
       continue;
     }
     auto apex_file = ApexFile::Open(*path);
-    if (!apex_file.ok()) {
+    if (!apex_file.has_value()) {
       manager->UnmapImage(entry.image_name);
       LOG(ERROR) << "Skip " << entry.image_name << ": " << apex_file.error();
       continue;
@@ -2445,7 +2449,7 @@ std::vector<ApexFile> ScanDataApexFiles(ApexImageManager* manager) {
 
 Result<void> AddPreinstalledData(ApexFileRepository& instance) {
   if (auto status = instance.AddPreInstalledApex(gConfig->builtin_dirs);
-      !status.ok()) {
+      !status.has_value()) {
     return Error() << "Failed to collect pre-installed APEX files: "
                    << status.error();
   }
@@ -2453,7 +2457,7 @@ Result<void> AddPreinstalledData(ApexFileRepository& instance) {
   if (ApexFileRepository::IsBrandNewApexEnabled()) {
     if (auto status = instance.AddBrandNewApexCredentialAndBlocklist(
             gConfig->brand_new_apex_config_dirs);
-        !status.ok()) {
+        !status.has_value()) {
       return Error() << "Failed to collect pre-installed public keys and "
                         "blocklists for brand-new APEX: "
                      << status.error();
@@ -2471,7 +2475,7 @@ int OnBootstrap() {
   }
 
   ApexFileRepository& instance = ApexFileRepository::GetInstance();
-  if (auto st = AddPreinstalledData(instance); !st.ok()) {
+  if (auto st = AddPreinstalledData(instance); !st.has_value()) {
     LOG(ERROR) << st.error();
     return 1;
   }
@@ -2485,7 +2489,8 @@ int OnBootstrap() {
     // Data APEX is mapped as a dm-linear device on top of the block device
     // backing /data (e.g. /dev/block/by-name/userdata). Hence, we need to make
     // sure the block device is ready.
-    if (auto st = GetImageManager()->WaitForDataBlockDevice(); !st.ok()) {
+    if (auto st = GetImageManager()->WaitForDataBlockDevice();
+        !st.has_value()) {
       LOG(ERROR) << st.error();
       return 1;
     }
@@ -2530,7 +2535,7 @@ int OnBootstrap() {
       ActivateApexPackages(ctx, activation_list, ActivationMode::kBootstrapMode,
                            revert_on_error, fallback_on_error);
   if (!result.ok()) {
-    LOG(ERROR) << "Failed to activate apexes: " << result.error();
+    LOG(ERROR) << "Failed to activate apexes: " << result.error_message;
     return 1;
   }
   EmitApexInfoList(result.activated, /*is_bootstrap=*/true);
@@ -2556,7 +2561,7 @@ void InitializeVold(CheckpointInterface* checkpoint_service) {
   }
   gVoldService = checkpoint_service;
   Result<bool> supports_fs_checkpoints = gVoldService->SupportsFsCheckpoints();
-  if (supports_fs_checkpoints.ok()) {
+  if (supports_fs_checkpoints.has_value()) {
     gSupportsFsCheckpoints = *supports_fs_checkpoints;
   } else {
     LOG(ERROR) << "Failed to check if filesystem checkpoints are supported: "
@@ -2564,7 +2569,7 @@ void InitializeVold(CheckpointInterface* checkpoint_service) {
   }
   if (gSupportsFsCheckpoints) {
     Result<bool> needs_checkpoint = gVoldService->NeedsCheckpoint();
-    if (needs_checkpoint.ok()) {
+    if (needs_checkpoint.has_value()) {
       gInFsCheckpointMode = *needs_checkpoint;
     } else {
       LOG(ERROR) << "Failed to check if we're in filesystem checkpoint mode: "
@@ -2581,7 +2586,7 @@ void Initialize(CheckpointInterface* checkpoint_service) {
   InitializeVold(checkpoint_service);
 
   ApexFileRepository& instance = ApexFileRepository::GetInstance();
-  if (auto status = AddPreinstalledData(instance); !status.ok()) {
+  if (auto status = AddPreinstalledData(instance); !status.has_value()) {
     LOG(ERROR) << "Failed to collect preinstalled data: " << status.error();
     return;
   }
@@ -2594,15 +2599,15 @@ namespace {
 Result<ApexFile> OpenAndValidateDecompressedApex(const ApexFile& capex,
                                                  const std::string& apex_path) {
   auto apex = ApexFile::Open(apex_path);
-  if (!apex.ok()) {
+  if (!apex.has_value()) {
     return Error() << "Failed to open decompressed APEX: " << apex.error();
   }
   auto result = ValidateDecompressedApex(capex, *apex);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return result.error();
   }
   auto ctx = GetfileconPath(apex_path);
-  if (!ctx.ok()) {
+  if (!ctx.has_value()) {
     return ctx.error();
   }
   if (!StartsWith(*ctx, gConfig->active_apex_selinux_ctx)) {
@@ -2624,11 +2629,11 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
                    kDecompressedApexPackageSuffix);
   // Check if decompressed APEX already exist
   auto decompressed_path_exists = PathExists(decompressed_apex_path);
-  if (decompressed_path_exists.ok() && *decompressed_path_exists) {
+  if (decompressed_path_exists.has_value() && *decompressed_path_exists) {
     // Check if existing decompressed APEX is valid
     auto result =
         OpenAndValidateDecompressedApex(capex, decompressed_apex_path);
-    if (result.ok()) {
+    if (result.has_value()) {
       LOG(INFO) << "Skipping decompression for " << capex.GetPath();
       return result;
     }
@@ -2646,11 +2651,11 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
                                     GetPackageId(capex.GetManifest()).c_str(),
                                     kOtaApexPackageSuffix);
   auto ota_path_exists = PathExists(ota_apex_path);
-  if (ota_path_exists.ok() && *ota_path_exists) {
+  if (ota_path_exists.has_value() && *ota_path_exists) {
     if (is_ota_chroot) {
       // During ota_chroot, we try to reuse ota APEX as is
       auto result = OpenAndValidateDecompressedApex(capex, ota_apex_path);
-      if (result.ok()) {
+      if (result.has_value()) {
         LOG(INFO) << "Skipping decompression for " << ota_apex_path;
         return result;
       }
@@ -2664,7 +2669,7 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
 
       // Check if ota_apex APEX is valid
       auto result = OpenAndValidateDecompressedApex(capex, ota_apex_path);
-      if (result.ok()) {
+      if (result.has_value()) {
         // ota_apex matches with capex. Slot has been switched.
 
         // Rename ota_apex to expected decompressed_apex path
@@ -2673,7 +2678,7 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
           // Check if renamed decompressed APEX is valid
           result =
               OpenAndValidateDecompressedApex(capex, decompressed_apex_path);
-          if (result.ok()) {
+          if (result.has_value()) {
             LOG(INFO) << "Renamed " << ota_apex_path << " to "
                       << decompressed_apex_path;
             return result;
@@ -2693,7 +2698,8 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
   // There was no way to avoid decompression
 
   // Clean up reserved space before decompressing capex
-  if (auto ret = DeleteDirContent(gConfig->ota_reserved_dir); !ret.ok()) {
+  if (auto ret = DeleteDirContent(gConfig->ota_reserved_dir);
+      !ret.has_value()) {
     LOG(ERROR) << "Failed to clean up reserved space: " << ret.error();
   }
 
@@ -2703,20 +2709,20 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
       [&]() { RemoveFileIfExists(decompression_dest); });
 
   auto decompression_result = capex.Decompress(decompression_dest);
-  if (!decompression_result.ok()) {
+  if (!decompression_result.has_value()) {
     return Error() << "Failed to decompress : " << capex.GetPath().c_str()
                    << " " << decompression_result.error();
   }
 
   // Fix label of decompressed file
   auto restore = RestoreconPath(decompression_dest);
-  if (!restore.ok()) {
+  if (!restore.has_value()) {
     return restore.error();
   }
 
   // Validate the newly decompressed APEX
   auto return_apex = OpenAndValidateDecompressedApex(capex, decompression_dest);
-  if (!return_apex.ok()) {
+  if (!return_apex.has_value()) {
     return Error() << "Failed to decompress CAPEX: " << return_apex.error();
   }
 
@@ -2740,7 +2746,7 @@ Result<void> ValidateDecompressedApex(const ApexFile& capex,
   }
   // Decompressed APEX must have same root digest as what is stored in CAPEX
   auto apex_verity = apex.VerifyApexVerity(apex.GetBundledPublicKey());
-  if (!apex_verity.ok() ||
+  if (!apex_verity.has_value() ||
       capex.GetManifest().capexmetadata().originalapexdigest() !=
           apex_verity->root_digest) {
     return Error() << "Root digest of " << apex.GetPath()
@@ -2764,7 +2770,7 @@ void ActivateApexesOnStart() {
 
   auto& instance = ApexFileRepository::GetInstance();
   if (auto status = instance.AddDataApex(gConfig->active_apex_data_dir);
-      !status.ok()) {
+      !status.has_value()) {
     LOG(ERROR) << "Failed to collect data APEX files : " << status.error();
   }
 
@@ -2798,14 +2804,14 @@ void OnStart() {
   // checkpointing.
   if (gSupportsFsCheckpoints) {
     Result<bool> needs_revert = gVoldService->NeedsRollback();
-    if (!needs_revert.ok()) {
+    if (!needs_revert.has_value()) {
       LOG(ERROR) << "Failed to check if we need a revert: "
                  << needs_revert.error();
     } else if (*needs_revert) {
       LOG(INFO) << "Exceeded number of session retries ("
                 << kNumRetriesWhenCheckpointingEnabled
                 << "). Starting a revert";
-      if (auto st = RevertActiveSessions("", ""); st.ok()) {
+      if (auto st = RevertActiveSessions("", ""); st.has_value()) {
         // After reverting the active sessions and restoring the active APEXes,
         // need to reboot to activate the restored active APEXes.
         if (IsMountBeforeDataEnabled()) {
@@ -2920,7 +2926,7 @@ Result<std::vector<ApexFile>> SubmitStagedSession(
   //
 
   auto session = gSessionManager->CreateSession(session_id);
-  if (!session.ok()) {
+  if (!session.has_value()) {
     return session.error();
   }
   (*session).SetChildSessionIds(child_session_ids);
@@ -2936,7 +2942,7 @@ Result<std::vector<ApexFile>> SubmitStagedSession(
   session->SetApexImages(apex_images);
   Result<void> commit_status =
       (*session).UpdateStateAndCommit(SessionState::VERIFIED);
-  if (!commit_status.ok()) {
+  if (!commit_status.has_value()) {
     return commit_status.error();
   }
 
@@ -2949,7 +2955,7 @@ Result<void> MarkStagedSessionReady(const int session_id)
     REQUIRES(!gInstallLock) {
   auto install_guard = std::scoped_lock{gInstallLock};
   auto session = gSessionManager->GetSession(session_id);
-  if (!session.ok()) {
+  if (!session.has_value()) {
     return session.error();
   }
   // We should only accept sessions in SessionState::VERIFIED or
@@ -2968,7 +2974,7 @@ Result<void> MarkStagedSessionReady(const int session_id)
 
 Result<void> MarkStagedSessionSuccessful(const int session_id) {
   auto session = gSessionManager->GetSession(session_id);
-  if (!session.ok()) {
+  if (!session.has_value()) {
     return session.error();
   }
   // Only SessionState::ACTIVATED or SessionState::SUCCESS states are
@@ -2981,7 +2987,7 @@ Result<void> MarkStagedSessionSuccessful(const int session_id) {
     // configuration which doesn't know about statsd
     SendSessionApexInstallationEndedAtom(*session, InstallResult::Success);
     auto cleanup_status = DeleteBackup();
-    if (!cleanup_status.ok()) {
+    if (!cleanup_status.has_value()) {
       return Error() << "Failed to mark session " << *session
                      << " as successful : " << cleanup_status.error();
     }
@@ -2999,7 +3005,7 @@ void RemoveInactiveDataApex() {
   std::vector<std::string> all_apex_files;
   Result<std::vector<std::string>> active_apex =
       FindFilesBySuffix(gConfig->active_apex_data_dir, {kApexPackageSuffix});
-  if (!active_apex.ok()) {
+  if (!active_apex.has_value()) {
     LOG(ERROR) << "Failed to scan " << gConfig->active_apex_data_dir << " : "
                << active_apex.error();
   } else {
@@ -3009,7 +3015,7 @@ void RemoveInactiveDataApex() {
   }
   Result<std::vector<std::string>> decompressed_apex = FindFilesBySuffix(
       gConfig->decompression_dir, {kDecompressedApexPackageSuffix});
-  if (!decompressed_apex.ok()) {
+  if (!decompressed_apex.has_value()) {
     LOG(ERROR) << "Failed to scan " << gConfig->decompression_dir << " : "
                << decompressed_apex.error();
   } else {
@@ -3033,7 +3039,8 @@ void RemoveInactiveDataApex() {
 
   auto image_manager = GetImageManager();
   std::vector<ApexListEntry> active_list;
-  if (auto st = image_manager->GetApexList(ApexListType::ACTIVE); st.ok()) {
+  if (auto st = image_manager->GetApexList(ApexListType::ACTIVE);
+      st.has_value()) {
     active_list = std::move(*st);
   } else {
     LOG(ERROR) << "Failed to get active apex list: " << st.error();
@@ -3047,7 +3054,7 @@ void RemoveInactiveDataApex() {
   // Then, update the list
   if (auto st =
           image_manager->UpdateApexList(ApexListType::ACTIVE, active_list);
-      !st.ok()) {
+      !st.has_value()) {
     LOG(ERROR) << "Failed to update active apex list: " << st.error();
   }
 
@@ -3071,7 +3078,7 @@ void RemoveInactiveDataApex() {
       continue;
     }
     LOG(INFO) << "Removing inactive pinned APEX image: " << image;
-    if (auto st = image_manager->UnmapAndDeleteImage(image); !st.ok()) {
+    if (auto st = image_manager->UnmapAndDeleteImage(image); !st.has_value()) {
       LOG(ERROR) << "Failed to remove pinned APEX image: " << image << ": "
                  << st.error();
     }
@@ -3079,7 +3086,7 @@ void RemoveInactiveDataApex() {
 
   // Finally, remove unreferenced pinned images (leaks).
   if (UsesPinnedApex()) {
-    if (auto st = image_manager->RemoveUnreferencedImages(); !st.ok()) {
+    if (auto st = image_manager->RemoveUnreferencedImages(); !st.has_value()) {
       LOG(ERROR) << "Failed to remove unreferenced pinned APEX images: "
                  << st.error();
     }
@@ -3109,7 +3116,7 @@ void DeleteUnusedVerityDevices() {
     if (state == DmDeviceState::SUSPENDED && IsApexDevice(dev.name())) {
       LOG(INFO) << "Deleting unused dm device " << dev.name();
       auto res = DeleteDmDevice(dev.name(), /* deferred= */ false);
-      if (!res.ok()) {
+      if (!res.has_value()) {
         LOG(WARNING) << res.error();
       }
     }
@@ -3144,7 +3151,7 @@ int UnmountAll() {
     LOG(INFO) << "Unmounting " << data.full_path << " mounted on "
               << data.mount_point;
     auto apex = ApexFile::Open(data.full_path);
-    if (!apex.ok()) {
+    if (!apex.has_value()) {
       LOG(ERROR) << "Failed to open " << data.full_path << " : "
                  << apex.error();
       ret = 1;
@@ -3160,7 +3167,8 @@ int UnmountAll() {
         return;
       }
     }
-    if (auto status = Unmount(data, /* deferred= */ true); !status.ok()) {
+    if (auto status = Unmount(data, /* deferred= */ true);
+        !status.has_value()) {
       LOG(ERROR) << "Failed to unmount " << data.mount_point << " : "
                  << status.error();
       ret = 1;
@@ -3191,7 +3199,7 @@ bool ShouldAllocateSpaceForDecompression(const std::string& new_apex_name,
     return true;
   }
   auto current_active_apex_file = ApexFile::Open(current_active->full_path);
-  if (!current_active_apex_file.ok()) {
+  if (!current_active_apex_file.has_value()) {
     LOG(ERROR) << "Failed to open " << current_active->full_path << " : "
                << current_active_apex_file.error();
     return true;
@@ -3249,7 +3257,7 @@ void CollectApexInfoList(std::ostream& os,
     auto preinstalled_path =
         instance.GetPreinstalledPath(apex.GetManifest().name());
     std::optional<std::string> preinstalled_module_path;
-    if (preinstalled_path.ok()) {
+    if (preinstalled_path.has_value()) {
       preinstalled_module_path = *preinstalled_path;
     }
 
@@ -3300,7 +3308,7 @@ Result<void> ReserveSpaceForCompressedApex(int64_t size,
   // Clean up any processed ota_apex from previous OTA.
   auto ota_apex_files =
       FindFilesBySuffix(gConfig->decompression_dir, {kOtaApexPackageSuffix});
-  if (!ota_apex_files.ok()) {
+  if (!ota_apex_files.has_value()) {
     return Error() << "Failed to clean up ota_apex: " << ota_apex_files.error();
   }
   for (const std::string& ota_apex : *ota_apex_files) {
@@ -3350,7 +3358,7 @@ Result<int> AddBlockApex(ApexFileRepository& instance) {
   auto prop = GetProperty(gConfig->vm_payload_metadata_partition_prop, "");
   if (prop != "") {
     auto block_count = instance.AddBlockApex(prop);
-    if (!block_count.ok()) {
+    if (!block_count.has_value()) {
       return Error() << "Failed to scan block APEX files: "
                      << block_count.error();
     }
@@ -3369,18 +3377,18 @@ Result<int> AddBlockApex(ApexFileRepository& instance) {
 // - setprop apexd.status: activated/ready
 int OnStartInVmMode() {
   Result<void> loop_ready = WaitForFile("/dev/loop-control", 20s);
-  if (!loop_ready.ok()) {
+  if (!loop_ready.has_value()) {
     LOG(ERROR) << loop_ready.error();
   }
 
   auto& instance = ApexFileRepository::GetInstance();
 
-  if (auto status = AddPreinstalledData(instance); !status.ok()) {
+  if (auto status = AddPreinstalledData(instance); !status.has_value()) {
     LOG(ERROR) << "Failed collect preinstalled data: " << status.error();
     return 1;
   }
 
-  if (auto status = AddBlockApex(instance); !status.ok()) {
+  if (auto status = AddBlockApex(instance); !status.has_value()) {
     LOG(ERROR) << "Failed to scan host APEX files: " << status.error();
     return 1;
   }
@@ -3390,7 +3398,7 @@ int OnStartInVmMode() {
       ctx, instance.SelectApexForActivation(), ActivationMode::kVmMode,
       /*revert_on_error=*/false, /*fallback_on_error=*/false);
   if (!result.ok()) {
-    LOG(ERROR) << "Failed to activate apex packages : " << result.error();
+    LOG(ERROR) << "Failed to activate apex packages : " << result.error_message;
     return 1;
   }
   EmitApexInfoList(result.activated, /*is_bootstrap=*/false);
@@ -3404,7 +3412,7 @@ int OnStartInVmMode() {
 
 int OnOtaChrootBootstrap(bool also_include_staged_apexes) {
   auto& instance = ApexFileRepository::GetInstance();
-  if (auto status = AddPreinstalledData(instance); !status.ok()) {
+  if (auto status = AddPreinstalledData(instance); !status.has_value()) {
     LOG(ERROR) << "Failed to scan preinstalled data: " << status.error();
     return 1;
   }
@@ -3422,7 +3430,8 @@ int OnOtaChrootBootstrap(bool also_include_staged_apexes) {
       std::vector<std::string> dirs_to_scan =
           session.GetStagedApexDirs(gConfig->staged_session_dir);
       for (const std::string& dir_to_scan : dirs_to_scan) {
-        if (auto status = instance.AddDataApex(dir_to_scan); !status.ok()) {
+        if (auto status = instance.AddDataApex(dir_to_scan);
+            !status.has_value()) {
           LOG(ERROR) << "Failed to scan staged apexes from " << dir_to_scan;
           return 1;
         }
@@ -3436,7 +3445,7 @@ int OnOtaChrootBootstrap(bool also_include_staged_apexes) {
   }
 
   if (auto status = instance.AddDataApex(gConfig->active_apex_data_dir);
-      !status.ok()) {
+      !status.has_value()) {
     LOG(ERROR) << "Failed to scan upgraded apexes from "
                << gConfig->active_apex_data_dir;
     // Fail early because we know we will be wasting cycles generating garbage
@@ -3449,7 +3458,7 @@ int OnOtaChrootBootstrap(bool also_include_staged_apexes) {
       ctx, instance.SelectApexForActivation(), ActivationMode::kOtaChrootMode,
       /*revert_on_error=*/false, /*fallback_on_error=*/true);
   EmitApexInfoList(activate_status.activated, /*is_bootstrap=*/false);
-  if (auto status = RestoreconPath(kApexInfoList); !status.ok()) {
+  if (auto status = RestoreconPath(kApexInfoList); !status.has_value()) {
     LOG(ERROR) << "Can't restorecon " << kApexInfoList << ": "
                << status.error();
   }
@@ -3611,7 +3620,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
                                      /*is_rollback=*/false);
 
   auto temp_apex = ApexFile::Open(package_path);
-  if (!temp_apex.ok()) {
+  if (!temp_apex.has_value()) {
     return Error() << "Failed to open new apex: " << package_path << ": "
                    << temp_apex.error();
   }
@@ -3628,7 +3637,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
   }
 
   auto cur_apex = ApexFile::Open(cur_mounted_data->full_path);
-  if (!cur_apex.ok()) {
+  if (!cur_apex.has_value()) {
     return Error() << "Failed to open current apex: "
                    << cur_mounted_data->full_path << ": " << cur_apex.error();
   }
@@ -3636,7 +3645,8 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
   // Do a quick check if this APEX can be installed without a reboot.
   // Note that passing this check doesn't guarantee that APEX will be
   // successfully installed.
-  if (auto r = CheckSupportsNonStagedInstall(*temp_apex, force); !r.ok()) {
+  if (auto r = CheckSupportsNonStagedInstall(*temp_apex, force);
+      !r.has_value()) {
     return r.error();
   }
 
@@ -3648,7 +3658,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
 
   // 2. Compute params for mounting new apex.
   auto new_id_minor = ComputePackageIdMinor(*temp_apex);
-  if (!new_id_minor.ok()) {
+  if (!new_id_minor.has_value()) {
     return new_id_minor.error();
   }
 
@@ -3662,7 +3672,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
 
   // And then reload it from the init process whether it succeeds or not.
   auto reload_apex = android::base::make_scope_guard([&]() {
-    if (auto status = LoadApexFromInit(apex_name); !status.ok()) {
+    if (auto status = LoadApexFromInit(apex_name); !status.has_value()) {
       LOG(ERROR) << "Failed to load apex " << apex_name << " : "
                  << status.error().message();
     }
@@ -3688,7 +3698,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
                              std::to_string(*new_id_minor + 1);
     auto res = ActivatePackageImpl(*cur_apex, loop::kFreeLoopId, old_new_id,
                                    /* reuse_device= */ false);
-    if (!res.ok()) {
+    if (!res.has_value()) {
       // At this point not much we can do... :(
       LOG(ERROR) << res.error();
     }
@@ -3704,7 +3714,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
               << temp_apex->GetPath() << " to the image " << image;
     guards.emplace_back(base::make_scope_guard([=]() {
       LOG(ERROR) << "Deleting the image " << image << " of apex " << apex_name;
-      if (auto st = image_manager->DeleteImage(image); !st.ok()) {
+      if (auto st = image_manager->DeleteImage(image); !st.has_value()) {
         LOG(ERROR) << "Failed to delete the image: " << st.error();
       }
     }));
@@ -3721,7 +3731,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
       LOG(ERROR) << "Reverting ACTIVE apex list to the original";
       if (auto st =
               image_manager->UpdateApexList(ApexListType::ACTIVE, active_list);
-          !st.ok()) {
+          !st.has_value()) {
         LOG(ERROR) << st.error();
       }
     }));
@@ -3731,7 +3741,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
     LOG(INFO) << "Mapped the image " << image << " as " << target_file;
     guards.emplace_back(base::make_scope_guard([=]() {
       LOG(ERROR) << "Unmapping the image " << image << " from " << target_file;
-      if (auto st = image_manager->UnmapImage(image); !st.ok()) {
+      if (auto st = image_manager->UnmapImage(image); !st.has_value()) {
         LOG(ERROR) << "Failed to unmap " << image << ": " << st.error();
       }
     }));
@@ -3758,7 +3768,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
 
   // Reopen ApexFile from the new location
   auto new_apex = ApexFile::Open(target_file);
-  if (!new_apex.ok()) {
+  if (!new_apex.has_value()) {
     return Error() << "Failed to open installed apex: " << target_file << ": "
                    << new_apex.error();
   }
@@ -3768,7 +3778,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
             << new_apex->GetPath();
   if (auto st = ActivatePackageImpl(*new_apex, loop::kFreeLoopId, new_id,
                                     /*reuse_device=*/false);
-      !st.ok()) {
+      !st.has_value()) {
     return Error() << "Failed to activate new apex: " << st.error();
   }
 
@@ -3782,7 +3792,8 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
   if (!ApexFileRepository::GetInstance().IsPreInstalledApex(*cur_apex)) {
     LOG(INFO) << "Deleting old apex from " << cur_apex->GetPath();
     if (auto image = GetImageManager()->FindPinnedApex(*cur_apex); image) {
-      if (auto st = GetImageManager()->UnmapAndDeleteImage(*image); !st.ok()) {
+      if (auto st = GetImageManager()->UnmapAndDeleteImage(*image);
+          !st.has_value()) {
         LOG(ERROR) << st.error();
       }
     } else {

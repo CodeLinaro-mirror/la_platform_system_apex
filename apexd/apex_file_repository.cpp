@@ -194,7 +194,7 @@ Result<std::vector<ApexFileAndPartition>> ApexFileRepository::OpenApexFiles(
                       1, std::memory_order_relaxed)) < apex_count) {
             const ApexPath& apex_path = apex_paths[current_index];
             Result<ApexFile> apex_file = ApexFile::Open(apex_path.path);
-            if (apex_file.ok()) {
+            if (apex_file.has_value()) {
               ret.emplace_back(ApexFileAndPartition(std::move(*apex_file),
                                                     apex_path.partition),
                                current_index);
@@ -255,7 +255,7 @@ Result<int> ApexFileRepository::AddBlockApex(
       << "AddBlockApex() can't be called twice.";
 
   auto metadata_ready = WaitForFile(metadata_partition, kBlockApexWaitTime);
-  if (!metadata_ready.ok()) {
+  if (!metadata_ready.has_value()) {
     LOG(ERROR) << "Error waiting for metadata_partition : "
                << metadata_ready.error();
     return {};
@@ -292,12 +292,12 @@ Result<int> ApexFileRepository::AddBlockApex(
   // them to activate APEXes. Microdroid_manager passes pubkeys in instance.img
   // via the following file.
   if (auto exists = PathExists("/apex/vm-payload-metadata");
-      exists.ok() && *exists) {
+      exists.has_value() && *exists) {
     metadata_realpath = "/apex/vm-payload-metadata";
     LOG(INFO) << "Overriding metadata to " << metadata_realpath;
   }
   auto metadata = android::microdroid::ReadMetadata(metadata_realpath);
-  if (!metadata.ok()) {
+  if (!metadata.has_value()) {
     LOG(WARNING) << "Failed to load metadata from " << metadata_realpath
                  << ". Skipping: " << metadata.error();
     return {};
@@ -314,12 +314,12 @@ Result<int> ApexFileRepository::AddBlockApex(
         *block_disk_path_ + std::to_string(i + kFirstApexPartition);
 
     auto apex_ready = WaitForFile(apex_path, kBlockApexWaitTime);
-    if (!apex_ready.ok()) {
+    if (!apex_ready.has_value()) {
       return Error() << "Error waiting for apex file : " << apex_ready.error();
     }
 
     auto apex_file = ApexFile::Open(apex_path);
-    if (!apex_file.ok()) {
+    if (!apex_file.has_value()) {
       return Error() << "Failed to open " << apex_path << " : "
                      << apex_file.error();
     }
@@ -395,7 +395,7 @@ Result<void> ApexFileRepository::AddDataApex(const std::string& data_dir) {
 
   Result<std::vector<std::string>> active_apex =
       FindFilesBySuffix(data_dir, {kApexPackageSuffix});
-  if (!active_apex.ok()) {
+  if (!active_apex.has_value()) {
     return active_apex.error();
   }
 
@@ -405,7 +405,7 @@ Result<void> ApexFileRepository::AddDataApex(const std::string& data_dir) {
   for (const auto& file : *active_apex) {
     LOG(INFO) << "Found updated apex " << file;
     Result<ApexFile> apex_file = ApexFile::Open(file);
-    if (!apex_file.ok()) {
+    if (!apex_file.has_value()) {
       LOG(ERROR) << "Failed to open " << file << " : " << apex_file.error();
       continue;
     }
@@ -440,7 +440,7 @@ void ApexFileRepository::AddDataApexFiles(std::vector<ApexFile>&& apex_files) {
     } else if (ApexFileRepository::IsBrandNewApexEnabled()) {
       auto verified_partition =
           VerifyBrandNewPackageAgainstPreinstalled(apex_file);
-      if (!verified_partition.ok()) {
+      if (!verified_partition.has_value()) {
         LOG(ERROR) << "Skipping " << file << " : "
                    << verified_partition.error();
         continue;

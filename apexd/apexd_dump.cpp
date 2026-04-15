@@ -108,7 +108,7 @@ void DumpMounts(std::ostream& out) {
     out << " apex=" << data.full_path;
     out << " fs=";
     auto apex_file = ApexFile::Open(data.full_path);
-    if (apex_file.ok() && apex_file->GetFsType().has_value()) {
+    if (apex_file.has_value() && apex_file->GetFsType().has_value()) {
       out << apex_file->GetFsType().value();
     } else {
       out << "(err)";
