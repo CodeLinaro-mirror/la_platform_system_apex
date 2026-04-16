@@ -209,9 +209,12 @@ Result<std::vector<ApexFileAndPartition>> ApexFileRepository::OpenApexFiles(
 
   std::vector<std::optional<ApexFileAndPartition>> optional_apex_files;
   optional_apex_files.resize(apex_count);
-  for (auto& future : futures) {
-    auto res = OR_RETURN(future.get());
-    for (auto&& indexed_apex_file : res) {
+  for (size_t i = 0; i < futures.size(); ++i) {
+    auto res = futures[i].get();
+    if (!res.has_value()) {
+      return res.error();
+    }
+    for (auto&& indexed_apex_file : *res) {
       optional_apex_files[indexed_apex_file.index] =
           std::move(indexed_apex_file.apex_file);
     }
