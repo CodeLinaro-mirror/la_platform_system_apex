@@ -75,7 +75,7 @@ android::base::Result<std::vector<std::string>> ReadDir(const std::string& path,
       ret.push_back(entry.path());
     }
   });
-  if (!status.ok()) {
+  if (!status.has_value()) {
     return status.error();
   }
   return ret;
@@ -83,7 +83,7 @@ android::base::Result<std::vector<std::string>> ReadDir(const std::string& path,
 
 inline bool IsEmptyDirectory(const std::string& path) {
   auto res = ReadDir(path, [](auto _) { return true; });
-  return res.ok() && res->empty();
+  return res.has_value() && res->empty();
 }
 
 inline android::base::Result<void> CreateDirIfNeeded(const std::string& path,
@@ -116,7 +116,7 @@ inline android::base::Result<void> CreateDirIfNeeded(const std::string& path,
 
 inline android::base::Result<void> DeleteDirContent(const std::string& path) {
   auto files = ReadDir(path, [](auto _) { return true; });
-  if (!files.ok()) {
+  if (!files.has_value()) {
     return android::base::Error()
            << "Failed to delete " << path << " : " << files.error();
   }
@@ -329,7 +329,7 @@ inline void LogPermissionInfo(const std::string& path) {
   } else {
     PLOG(ERROR) << "Failed to stat " << path;
   }
-  if (auto filecon = GetfileconPath(path); filecon.ok()) {
+  if (auto filecon = GetfileconPath(path); filecon.has_value()) {
     LOG(ERROR) << path << ": filecon=" << filecon.value();
   } else {
     LOG(ERROR) << filecon.error();

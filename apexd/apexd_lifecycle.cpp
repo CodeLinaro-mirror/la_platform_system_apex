@@ -49,7 +49,7 @@ bool ApexdLifecycle::IsBooting() {
 void ApexdLifecycle::RevertActiveSessions(const std::string& process,
                                           const std::string& error) {
   auto result = RevertActiveSessionsAndReboot(process, error);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     if (error != BOOT_TIMEOUT) {
       LOG(ERROR) << "Revert failed : " << result.error();
       // Can not anything more but loop until boot successfully

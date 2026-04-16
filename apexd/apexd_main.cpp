@@ -64,7 +64,7 @@ int HandleSubcommand(int argc, char** argv) {
     // can be taken if it's not.
     android::base::Result<android::apex::VoldCheckpointInterface>
         vold_service_st = android::apex::VoldCheckpointInterface::Create();
-    if (!vold_service_st.ok()) {
+    if (!vold_service_st.has_value()) {
       LOG(ERROR) << "Could not retrieve vold service: "
                  << vold_service_st.error();
     } else {
@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
   android::base::Result<android::apex::VoldCheckpointInterface>
       vold_service_st = android::apex::VoldCheckpointInterface::Create();
   android::apex::VoldCheckpointInterface* vold_service = nullptr;
-  if (!vold_service_st.ok()) {
+  if (!vold_service_st.has_value()) {
     LOG(ERROR) << "Could not retrieve vold service: "
                << vold_service_st.error();
   } else {

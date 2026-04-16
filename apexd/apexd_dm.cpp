@@ -38,7 +38,7 @@ namespace android::apex {
 DmDevice::~DmDevice() {
   if (!cleared_) {
     Result<void> ret = DeleteDmDevice(name_, /* deferred= */ false);
-    if (!ret.ok()) {
+    if (!ret.has_value()) {
       LOG(ERROR) << ret.error();
     }
   }
@@ -64,7 +64,7 @@ static Result<DmDevice> CreateDmDeviceInternal(
       mode_t mode = 0644;
       const char* context = "u:object_r:apex_dm_device:s0";
       auto st = apexd_private::MakeBlockDeviceNode(path, mode, dev, context);
-      if (!st.ok()) LOG(ERROR) << st.error();
+      if (!st.has_value()) LOG(ERROR) << st.error();
     }
   }
   OR_RETURN(WaitForFile(path, timeout));
@@ -124,7 +124,7 @@ Result<void> DeleteDmDevice(const std::string& name, bool deferred) {
   // ueventd or libdm may fail to handle deletion properly.
   std::string unique_path;
   if (DeviceMapper::Instance().GetDeviceUniquePath(name, &unique_path)) {
-    if (auto st = WaitForFile(unique_path, 5s); !st.ok()) {
+    if (auto st = WaitForFile(unique_path, 5s); !st.has_value()) {
       LOG(ERROR) << "Failed to wait for " << unique_path << ": " << st.error();
     }
   }

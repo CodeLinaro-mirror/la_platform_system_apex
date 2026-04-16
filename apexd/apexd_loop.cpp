@@ -195,7 +195,8 @@ static Result<uint32_t> BlockDeviceQueueDepth(const std::string& file_path) {
     return ErrnoErrorf("stat({})", file_path.c_str());
   }
   std::string blockdev;
-  if (auto blockdev_name = BlockdevName(statbuf.st_dev); blockdev_name.ok()) {
+  if (auto blockdev_name = BlockdevName(statbuf.st_dev);
+      blockdev_name.has_value()) {
     blockdev = "/dev/block/" + *blockdev_name;
     LOG(VERBOSE) << file_path << " -> " << blockdev;
   } else {
@@ -227,7 +228,7 @@ static Result<uint32_t> BlockDeviceQueueDepth(const std::string& file_path) {
     return Error() << "Failed to remove /dev/block/ prefix from " << blockdev;
   }
   Result<std::string> maybe_parent = PartitionParent(*maybe_blockdev);
-  if (!maybe_parent.ok()) {
+  if (!maybe_parent.has_value()) {
     return Error() << "Failed to determine parent of " << *maybe_blockdev;
   }
   blockdev = *maybe_parent;
@@ -279,7 +280,7 @@ Result<void> ConfigureQueueDepth(const std::string& loop_device_path,
   }
 
   const auto qd = BlockDeviceQueueDepth(file_path);
-  if (!qd.ok()) {
+  if (!qd.has_value()) {
     return qd.error();
   }
   if (*qd == cur_nr_requests) {
@@ -337,7 +338,7 @@ Result<void> ConfigureReadAhead(const std::string& device_path) {
       return ErrnoError() << "Failed to open device for RA: " << device_path;
     }
     auto result = ConfigureReadAheadIoctl(fd);
-    if (!result.ok() && result.error().code() == EACCES) {
+    if (!result.has_value() && result.error().code() == EACCES) {
       LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
                       "back to sysfs";
       return ConfigureReadAheadSysfs(device_path);
@@ -350,7 +351,7 @@ Result<void> ConfigureReadAhead(const std::string& device_path) {
 
 Result<void> PreAllocateLoopDevices(size_t num) {
   Result<void> loop_ready = WaitForFile("/dev/loop-control", 20s);
-  if (!loop_ready.ok()) {
+  if (!loop_ready.has_value()) {
     return loop_ready;
   }
   unique_fd ctl_fd(
@@ -513,7 +514,7 @@ static Result<EmptyLoopDevice> WaitForLoopDevice(int num) {
       if (auto dev = ReadLoopDevNum(num); dev) {
         auto st = apexd_private::MakeBlockDeviceNode(
             device, 0600, *dev, "u:object_r:loop_device:s0");
-        if (!st.ok()) LOG(ERROR) << st.error();
+        if (!st.has_value()) LOG(ERROR) << st.error();
       }
     }
   }
@@ -640,7 +641,7 @@ Result<LoopbackDeviceUniqueFd> CreateAndConfigureLoopDevice(
   while (true) {
     loop_device = CreateLoopDevice(target_fd, use_buffered_io, image_offset,
                                    image_size, loop_id);
-    if (loop_device.ok()) {
+    if (loop_device.has_value()) {
       break;
     }
     if (timer.duration() >= 1s) {
@@ -654,19 +655,19 @@ Result<LoopbackDeviceUniqueFd> CreateAndConfigureLoopDevice(
   }
 
   Result<void> sched_status = ConfigureScheduler(loop_device->name);
-  if (!sched_status.ok()) {
+  if (!sched_status.has_value()) {
     LOG(WARNING) << "Configuring I/O scheduler failed: "
                  << sched_status.error();
   }
 
   Result<void> qd_status = ConfigureQueueDepth(loop_device->name, target);
-  if (!qd_status.ok()) {
+  if (!qd_status.has_value()) {
     LOG(WARNING) << qd_status.error();
   }
 
   if constexpr (flags::mount_before_data()) {
     auto result = ConfigureReadAheadIoctl(loop_device->device_fd);
-    if (!result.ok() && result.error().code() == EACCES) {
+    if (!result.has_value() && result.error().code() == EACCES) {
       LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
                       "back to sysfs";
       OR_RETURN(ConfigureReadAheadSysfs(loop_device->name));

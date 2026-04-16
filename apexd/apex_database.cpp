@@ -98,7 +98,7 @@ class BlockDevice {
         slaves.push_back(dev);
       }
     });
-    if (!status.ok()) {
+    if (!status.has_value()) {
       LOG(WARNING) << status.error();
     }
     return slaves;
@@ -322,7 +322,7 @@ void MountedApexDatabase::PopulateFromMounts()
       continue;
     }
     auto mount_data = ResolveMountInfo(mount_info);
-    if (!mount_data.ok()) {
+    if (!mount_data.has_value()) {
       LOG(WARNING) << "Can't resolve mount info " << mount_data.error();
       continue;
     }

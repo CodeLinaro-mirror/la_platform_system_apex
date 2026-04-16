@@ -157,7 +157,7 @@ BinderStatus ApexService::stagePackages(const std::vector<std::string>& paths) {
   }
   Result<void> res = ::android::apex::StagePackages(paths);
 
-  if (res.ok()) {
+  if (res.has_value()) {
     return BinderStatus::ok();
   }
 
@@ -178,7 +178,7 @@ BinderStatus ApexService::unstagePackages(
   }
 
   Result<void> res = ::android::apex::UnstagePackages(paths);
-  if (res.ok()) {
+  if (res.has_value()) {
     return BinderStatus::ok();
   }
 
@@ -203,7 +203,7 @@ BinderStatus ApexService::submitStagedSession(const ApexSessionParams& params,
   Result<std::vector<ApexFile>> packages = ::android::apex::SubmitStagedSession(
       params.sessionId, params.childSessionIds, params.hasRollbackEnabled,
       params.isRollback, params.rollbackId);
-  if (!packages.ok()) {
+  if (!packages.has_value()) {
     LOG(ERROR) << "Failed to submit session id " << params.sessionId << ": "
                << packages.error();
     return BinderStatus::fromExceptionCode(
@@ -231,7 +231,7 @@ BinderStatus ApexService::markStagedSessionReady(int session_id) {
   }
 
   Result<void> success = ::android::apex::MarkStagedSessionReady(session_id);
-  if (!success.ok()) {
+  if (!success.has_value()) {
     LOG(ERROR) << "Failed to mark session id " << session_id
                << " as ready: " << success.error();
     return BinderStatus::fromExceptionCode(
@@ -252,7 +252,7 @@ BinderStatus ApexService::markStagedSessionSuccessful(int session_id) {
   }
 
   Result<void> ret = ::android::apex::MarkStagedSessionSuccessful(session_id);
-  if (!ret.ok()) {
+  if (!ret.has_value()) {
     LOG(ERROR) << "Failed to mark session " << session_id
                << " as SUCCESS: " << ret.error();
     return BinderStatus::fromExceptionCode(
@@ -297,7 +297,7 @@ BinderStatus ApexService::reserveSpaceForCompressedApex(
     return res;
   }
   if (auto res = ReserveSpaceForCompressedApex(required_size, kOtaReservedDir);
-      !res.ok()) {
+      !res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_SERVICE_SPECIFIC,
         String8(res.error().message().c_str()));
@@ -385,7 +385,7 @@ static ApexInfo GetApexInfo(const ApexFile& package) {
   out.isActive = false;
   Result<std::string> preinstalled_path =
       instance.GetPreinstalledPath(package.GetManifest().name());
-  if (preinstalled_path.ok()) {
+  if (preinstalled_path.has_value()) {
     out.preinstalledModulePath = *preinstalled_path;
   }
   out.activeApexChanged = false;
@@ -435,7 +435,7 @@ BinderStatus ApexService::getStagedSessionInfo(
   }
 
   auto session = GetSessionManager()->GetSession(session_id);
-  if (!session.ok()) {
+  if (!session.has_value()) {
     // Unknown session.
     ClearSessionInfo(apex_session_info);
     apex_session_info->isUnknown = true;
@@ -460,7 +460,7 @@ BinderStatus ApexService::getStagedApexInfos(
 
   Result<std::vector<ApexFile>> files = ::android::apex::GetStagedApexFiles(
       params.sessionId, params.childSessionIds);
-  if (!files.ok()) {
+  if (!files.has_value()) {
     LOG(ERROR) << "Failed to getStagedApexInfo session id " << params.sessionId
                << ": " << files.error();
     return BinderStatus::fromExceptionCode(
@@ -470,7 +470,7 @@ BinderStatus ApexService::getStagedApexInfos(
 
   // Retrieve classpath information
   auto class_path = ::android::apex::MountAndDeriveClassPath(*files);
-  if (!class_path.ok()) {
+  if (!class_path.has_value()) {
     LOG(ERROR) << "Failed to getStagedApexInfo session id " << params.sessionId
                << ": " << class_path.error();
     return BinderStatus::fromExceptionCode(
@@ -554,7 +554,7 @@ BinderStatus ApexService::installAndActivatePackage(
   }
 
   auto res = InstallPackage(package_path, force);
-  if (!res.ok()) {
+  if (!res.has_value()) {
     LOG(ERROR) << "Failed to install package " << package_path << " : "
                << res.error();
     return BinderStatus::fromExceptionCode(
@@ -576,7 +576,7 @@ BinderStatus ApexService::abortStagedSession(int session_id) {
   }
 
   Result<void> res = ::android::apex::AbortStagedSession(session_id);
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_ILLEGAL_ARGUMENT,
         String8(res.error().message().c_str()));
@@ -593,7 +593,7 @@ BinderStatus ApexService::revertActiveSessions() {
   }
 
   Result<void> res = ::android::apex::RevertActiveSessions("", "");
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_ILLEGAL_ARGUMENT,
         String8(res.error().message().c_str()));
@@ -615,7 +615,7 @@ BinderStatus ApexService::resumeRevertIfNeeded() {
   }
 
   Result<void> res = ::android::apex::ResumeRevertIfNeeded();
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_ILLEGAL_ARGUMENT,
         String8(res.error().message().c_str()));
@@ -635,7 +635,7 @@ BinderStatus ApexService::snapshotCeData(int user_id, int rollback_id,
 
   Result<void> res =
       ::android::apex::SnapshotCeData(user_id, rollback_id, apex_name);
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_SERVICE_SPECIFIC,
         String8(res.error().message().c_str()));
@@ -655,7 +655,7 @@ BinderStatus ApexService::restoreCeData(int user_id, int rollback_id,
 
   Result<void> res =
       ::android::apex::RestoreCeData(user_id, rollback_id, apex_name);
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_SERVICE_SPECIFIC,
         String8(res.error().message().c_str()));
@@ -673,7 +673,7 @@ BinderStatus ApexService::destroyDeSnapshots(int rollback_id) {
   }
 
   Result<void> res = ::android::apex::DestroyDeSnapshots(rollback_id);
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_SERVICE_SPECIFIC,
         String8(res.error().message().c_str()));
@@ -691,7 +691,7 @@ BinderStatus ApexService::destroyCeSnapshots(int user_id, int rollback_id) {
   }
 
   Result<void> res = ::android::apex::DestroyCeSnapshots(user_id, rollback_id);
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_SERVICE_SPECIFIC,
         String8(res.error().message().c_str()));
@@ -713,7 +713,7 @@ BinderStatus ApexService::destroyCeSnapshotsNotSpecified(
 
   Result<void> res = ::android::apex::DestroyCeSnapshotsNotSpecified(
       user_id, retain_rollback_ids);
-  if (!res.ok()) {
+  if (!res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_SERVICE_SPECIFIC,
         String8(res.error().message().c_str()));
@@ -735,7 +735,7 @@ BinderStatus ApexService::recollectPreinstalledData() {
 
   ApexFileRepository& instance = ApexFileRepository::GetInstance();
   if (auto res = instance.AddPreInstalledApex(kBuiltinApexPackageDirs);
-      !res.ok()) {
+      !res.has_value()) {
     return BinderStatus::fromExceptionCode(
         BinderStatus::EX_SERVICE_SPECIFIC,
         String8(res.error().message().c_str()));

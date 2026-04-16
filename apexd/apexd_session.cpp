@@ -254,7 +254,7 @@ std::vector<ApexSession> ApexSessionManager::GetSessions() const {
 
     std::string session_dir = entry.path();
     auto state = ParseSessionState(session_dir);
-    if (!state.ok()) {
+    if (!state.has_value()) {
       LOG(WARNING) << state.error();
       return;
     }
@@ -263,7 +263,7 @@ std::vector<ApexSession> ApexSessionManager::GetSessions() const {
     sessions.push_back(std::move(session));
   });
 
-  if (!walk_status.ok()) {
+  if (!walk_status.has_value()) {
     // Return successfully without warning if the directory doesn't exist yet.
     if (walk_status.error().code() != ENOENT) {
       LOG(WARNING) << walk_status.error();
@@ -302,7 +302,7 @@ void ApexSessionManager::DeleteFinalizedSessions() {
       continue;
     }
     auto result = session.DeleteSession();
-    if (!result.ok()) {
+    if (!result.has_value()) {
       LOG(WARNING) << "Failed to delete finalized session: " << session.GetId();
     }
   }
