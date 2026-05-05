@@ -185,6 +185,10 @@ genrule {
         ":zipalign",
         ":fec",
     ],
+    host_first_srcs: [
+        ":libconscrypt_openjdk_jni",
+        ":libfec_rs",
+    ],
     out: [
         "signapk.jar",
         "libconscrypt_openjdk_jni.so",
@@ -209,12 +213,11 @@ genrule {
     cmd: select(soong_config_variable("ANDROID", "BUILD_HOST_static"), {
         true: "HOST_OUT_BIN=$$(dirname $(location :soong_zip)) && " +
             "HOST_SOONG_OUT=$$(dirname $$(dirname $$HOST_OUT_BIN)) && " +
-            "SIGNAPK_JAR=$$(find $$HOST_SOONG_OUT -name \"signapk*\") && " +
-            "LIBCONSCRYPT_OPENJDK_JNI=$$(find $$HOST_SOONG_OUT -name \"libconscrypt_openjdk_jni.*\") && " +
-            "LIBFEC_RS=$$(find $$HOST_SOONG_OUT -name \"libfec_rs.*\") && " +
-            "cp $${SIGNAPK_JAR} $(genDir) && " +
-            "cp $${LIBCONSCRYPT_OPENJDK_JNI} $(genDir) && " +
-            "cp $${LIBFEC_RS} $(genDir) && " +
+            "SIGNAPK_JAR=$$(find $$HOST_SOONG_OUT -name \"signapk.jar\" | head -n 1) && " +
+            "[ -z \"$$SIGNAPK_JAR\" ] && SIGNAPK_JAR=$$HOST_OUT_BIN/../framework/signapk.jar; " +
+            "[ -f \"$$SIGNAPK_JAR\" ] && cp $${SIGNAPK_JAR} $(genDir) || { echo \"signapk.jar not found\" >&2; exit 1; } && " +
+            "cp $(location :libconscrypt_openjdk_jni) $(genDir)/libconscrypt_openjdk_jni.so && " +
+            "cp $(location :libfec_rs) $(genDir)/libfec_rs.so && " +
             "cp $${HOST_OUT_BIN}/* $(genDir)",
         default: "echo \"You must export BUILD_HOST_static to build static_apexer_tools.\" >&2 && exit 1",
     }),
