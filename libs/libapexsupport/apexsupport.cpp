@@ -51,3 +51,14 @@ void *AApexSupport_loadLibrary(const char *_Nonnull name,
   }
   return handle;
 }
+
+// TODO(b/514204262) Force the rust FFI symbols to be exported even when
+// libapexsupport is bundled.
+#define EXPORT_RUST_SYMBOL(name)                                      \
+  static void* const volatile dummy_ref##name __attribute__((used)) = \
+      (void*)&name;
+EXPORT_RUST_SYMBOL(AApexInfo_destroy)
+EXPORT_RUST_SYMBOL(AApexInfo_createWithName)
+EXPORT_RUST_SYMBOL(AApexInfo_getName)
+EXPORT_RUST_SYMBOL(AApexInfo_create)
+EXPORT_RUST_SYMBOL(AApexInfo_getVersion)
