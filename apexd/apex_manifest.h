@@ -30,6 +30,8 @@ android::base::Result<::apex::proto::ApexManifest> ParseManifest(
     const std::string& content);
 // Returns package id of an ApexManifest
 std::string GetPackageId(const ::apex::proto::ApexManifest& apex_manifest);
+// Validates APEX name.
+android::base::Result<void> ValidateApexName(const std::string& name);
 // Reads and parses APEX manifest from the file on disk.
 android::base::Result<::apex::proto::ApexManifest> ReadManifest(
     const std::string& path);
