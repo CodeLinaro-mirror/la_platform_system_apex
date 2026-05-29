@@ -412,7 +412,11 @@ TEST_F(ApexdUnitTest, VerifyVerityRootDigest) {
       ApexFile::Open(GetTestFile("apex.apexd_test_corrupt_apex.apex"));
   ASSERT_THAT(apex_bad, Ok());
   ASSERT_THAT(VerifyVerityRootDigest(*apex_bad),
-              HasError(WithMessage(HasSubstr("root digest mismatch"))));
+              HasError(WithMessage(HasSubstr("Root digest mismatch"))));
+  ASSERT_THAT(VerifyVerityRootDigest(*apex_bad),
+              HasError(WithMessage(HasSubstr("Expected (golden):"))));
+  ASSERT_THAT(VerifyVerityRootDigest(*apex_bad),
+              HasError(WithMessage(HasSubstr("Actual (calculated):"))));
 }
 
 TEST_F(ApexdUnitTest, ProcessCompressedApex) {

@@ -227,6 +227,15 @@ std::unique_ptr<DmTable> CreateVerityTable(const ApexVerityData& verity_data,
   const uint32_t num_data_blocks = desc->image_size / desc->data_block_size;
   const uint32_t hash_start_block = desc->tree_offset / desc->hash_block_size;
 
+  LOG(VERBOSE) << "Creating dm-verity table: "
+               << "block_device=" << block_device
+               << " hash_device=" << hash_device
+               << " root_digest=" << verity_data.root_digest
+               << " salt=" << verity_data.salt
+               << " hash_algorithm=" << verity_data.hash_algorithm
+               << " mode="
+               << (restart_on_corruption ? "restart_on_corruption" : "default");
+
   auto target = std::make_unique<DmTargetVerity>(
       start, length, desc->dm_verity_version, block_device, hash_device,
       desc->data_block_size, desc->hash_block_size, num_data_blocks,
