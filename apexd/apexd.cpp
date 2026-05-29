@@ -35,6 +35,7 @@
 #include <fcntl.h>
 #include <google/protobuf/util/message_differencer.h>
 #include <libavb/libavb.h>
+#include <openssl/sha.h>
 #include <libdm/dm.h>
 #include <libdm/dm_table.h>
 #include <libdm/dm_target.h>
@@ -2737,24 +2738,44 @@ Result<void> ValidateDecompressedApex(const ApexFile& capex,
                                       const ApexFile& apex) {
   // Decompressed APEX must have same public key as CAPEX
   if (capex.GetBundledPublicKey() != apex.GetBundledPublicKey()) {
+    uint8_t capex_sha[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const uint8_t*>(capex.GetBundledPublicKey().data()), capex.GetBundledPublicKey().size(), capex_sha);
+    std::string capex_sha_hex = BytesToHex(capex_sha, SHA256_DIGEST_LENGTH);
+
+    uint8_t apex_sha[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const uint8_t*>(apex.GetBundledPublicKey().data()), apex.GetBundledPublicKey().size(), apex_sha);
+    std::string apex_sha_hex = BytesToHex(apex_sha, SHA256_DIGEST_LENGTH);
+
     return Error()
            << "Public key of compressed APEX is different than original "
-           << "APEX for " << apex.GetPath();
+           << "APEX for " << apex.GetPath() << " (apex_name: " << apex.GetManifest().name() << "). "
+           << "CAPEX public key SHA256: " << capex_sha_hex << ", "
+           << "Decompressed APEX public key SHA256: " << apex_sha_hex;
   }
   // Decompressed APEX must have same version as CAPEX
   if (capex.GetManifest().version() != apex.GetManifest().version()) {
     return Error()
            << "Compressed APEX has different version than decompressed APEX "
-           << apex.GetPath();
+           << apex.GetPath() << " (apex_name: " << apex.GetManifest().name() << "). "
+           << "Expected version: " << capex.GetManifest().version() << ", "
+           << "Actual version: " << apex.GetManifest().version();
   }
   // Decompressed APEX must have same root digest as what is stored in CAPEX
   auto apex_verity = apex.VerifyApexVerity(apex.GetBundledPublicKey());
-  if (!apex_verity.has_value() ||
-      capex.GetManifest().capexmetadata().originalapexdigest() !=
-          apex_verity->root_digest) {
+  if (!apex_verity.has_value()) {
+    return Error() << "Failed to verify verity for decompressed APEX "
+                   << apex.GetPath() << " (apex_name: " << apex.GetManifest().name()
+                   << "): " << apex_verity.error();
+  }
+  if (capex.GetManifest().capexmetadata().originalapexdigest() !=
+      apex_verity->root_digest) {
     return Error() << "Root digest of " << apex.GetPath()
-                   << " does not match with" << " expected root digest in "
-                   << capex.GetPath();
+                   << " (apex_name: " << apex.GetManifest().name()
+                   << ") does not match expected root digest. "
+                   << "Expected (stored in CAPEX): "
+                   << capex.GetManifest().capexmetadata().originalapexdigest() << ", "
+                   << "Actual (calculated from decompressed): "
+                   << apex_verity->root_digest;
   }
   return {};
 }

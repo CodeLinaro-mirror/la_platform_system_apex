@@ -470,7 +470,7 @@ TEST_F(ApexdUnitTest, ValidateDecompressedApex) {
   result = ValidateDecompressedApex(
       std::cref(*capex), std::cref(*decompressed_v1_different_digest));
   ASSERT_THAT(result, HasError(WithMessage(HasSubstr(
-                          "does not match with expected root digest"))));
+                          "does not match expected root digest"))));
 
   // Validation checks key
   auto capex_different_key = ApexFile::Open(

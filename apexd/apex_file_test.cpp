@@ -144,6 +144,12 @@ TEST_P(ApexFileTest, VerifyApexVerityWrongKey) {
 
   auto verity_or = apex_file->VerifyApexVerity("wrong-key");
   ASSERT_FALSE(verity_or.ok());
+  ASSERT_THAT(verity_or.error().message(),
+              ::testing::HasSubstr("public key doesn't match the pre-installed one"));
+  ASSERT_THAT(verity_or.error().message(),
+              ::testing::HasSubstr("Pre-installed key SHA256:"));
+  ASSERT_THAT(verity_or.error().message(),
+              ::testing::HasSubstr("Bundled key SHA256:"));
 }
 
 TEST_P(ApexFileTest, GetBundledPublicKey) {
@@ -182,6 +188,10 @@ TEST(ApexFileTest, OpenInvalidFilesystem) {
   ASSERT_FALSE(apex_file.ok());
   ASSERT_THAT(apex_file.error().message(),
               ::testing::HasSubstr("Failed to retrieve filesystem type"));
+  ASSERT_THAT(apex_file.error().message(),
+              ::testing::HasSubstr("Read bytes at 1024:"));
+  ASSERT_THAT(apex_file.error().message(),
+              ::testing::HasSubstr("Read bytes at 1080:"));
 }
 
 TEST(ApexFileTest, OpenCompressedApexFile) {
