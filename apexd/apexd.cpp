@@ -343,9 +343,13 @@ Result<void> VerifyMountedImage(const ApexFile& apex,
   if (!verified_manifest.has_value()) {
     return verified_manifest.error();
   }
-  if (!MessageDifferencer::Equals(*verified_manifest, apex.GetManifest())) {
-    return Errorf(
-        "Manifest inside filesystem does not match manifest outside it");
+  MessageDifferencer differ;
+  std::string diff_report;
+  differ.ReportDifferencesToString(&diff_report);
+  if (!differ.Compare(*verified_manifest, apex.GetManifest())) {
+    return Error() << "Manifest inside filesystem does not match manifest outside it for "
+                   << apex.GetPath() << " (apex_name: " << apex.GetManifest().name() << "). "
+                   << "Differences:\n" << diff_report;
   }
   if (shim::IsShimApex(apex)) {
     return shim::ValidateShimApex(mount_point, apex);
@@ -502,7 +506,9 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
     return exists.error();
   }
   if (!*exists && mkdir(mount_point.c_str(), kMkdirMode) != 0) {
-    return ErrnoError() << "Could not create mount point " << mount_point;
+    return ErrnoError() << "Could not create mount point " << mount_point
+                        << " for " << apex.GetPath()
+                        << " (apex_name: " << apex.GetManifest().name() << ")";
   }
   auto deleter = [&mount_point]() {
     if (rmdir(mount_point.c_str()) != 0) {
@@ -511,7 +517,8 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
   };
   auto scope_guard = android::base::make_scope_guard(deleter);
   if (!IsEmptyDirectory(mount_point)) {
-    return Error() << mount_point << " is not empty";
+    return Error() << mount_point << " is not empty for " << apex.GetPath()
+                   << " (apex_name: " << apex.GetManifest().name() << ")";
   }
 
   auto& instance = ApexFileRepository::GetInstance();
@@ -616,7 +623,13 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
 
   if (mount(mount_device.c_str(), mount_point.c_str(), fs_type.c_str(),
             mount_flags, mount_options.c_str()) != 0) {
-    return ErrnoError() << "Mounting failed for package " << full_path;
+    return ErrnoError() << "Mounting failed for package " << full_path
+                        << " (apex_name: " << apex.GetManifest().name() << "). "
+                        << "mount_device: " << mount_device << ", "
+                        << "mount_point: " << mount_point << ", "
+                        << "fs_type: " << fs_type << ", "
+                        << "mount_flags: " << mount_flags << ", "
+                        << "mount_options: " << mount_options;
   }
 
   // Step 5. After mounting, verify the mounted image
@@ -1289,7 +1302,9 @@ Result<void> ActivatePackageImpl(const ApexFile& apex_file, int32_t loop_id,
       });
   if (!st.has_value()) {
     return Error() << "Failed to update package " << manifest.name()
-                   << " to version " << manifest.version() << " : "
+                   << " to version " << manifest.version() << ": "
+                   << "Could not bind-mount " << mount_point << " to "
+                   << apexd_private::GetActiveMountPoint(manifest) << ": "
                    << st.error();
   }
 
