@@ -28,6 +28,7 @@
 
 using android::base::Error;
 using android::base::Result;
+using android::base::Join;
 using android::base::StartsWith;
 
 namespace android::apex {
@@ -83,11 +84,22 @@ Result<std::map<std::string, std::vector<std::string>>> CheckVintf(
 
   // checkCompatibility on vintfObj using the replacement vintf directory
   int ret = vintf_object->checkCompatibility(&error, flags);
-  if (ret == vintf::INCOMPATIBLE) {
-    return Error() << "CheckVintf failed: not compatible. error=" << error;
-  }
   if (ret != vintf::COMPATIBLE) {
-    return Error() << "CheckVintf failed: error=" << error;
+    std::vector<std::string> apex_paths;
+    std::vector<std::string> apex_names;
+    for (const auto& apex : apex_files) {
+      apex_paths.push_back(apex.GetPath());
+      apex_names.push_back(apex.GetManifest().name());
+    }
+    std::string apex_context = "APEXes: [" + Join(apex_paths, ", ") + "] (" +
+                               Join(apex_names, ", ") + ")";
+
+    if (ret == vintf::INCOMPATIBLE) {
+      return Error() << "CheckVintf failed: not compatible for "
+                     << apex_context << ". error=" << error;
+    }
+    return Error() << "CheckVintf failed: error during check for "
+                   << apex_context << ". error=" << error;
   }
 
   // Compat check passed.

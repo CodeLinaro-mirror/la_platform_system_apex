@@ -906,9 +906,15 @@ Result<void> VerifyNoOverlapInSessions(std::span<const ApexFile> apex_files,
       for (const auto& apex : apex_files) {
         if (std::ranges::contains(session.GetApexNames(),
                                   apex.GetManifest().name())) {
+          auto apex_names = session.GetApexNames();
+          std::vector<std::string> conflicting_packages(
+              apex_names.begin(), apex_names.end());
           return Error() << "APEX " << apex.GetManifest().name()
-                         << " is already staged by session " << session.GetId()
-                         << ".";
+                         << " is already staged by another active session. "
+                         << "Conflicting session ID: " << session.GetId()
+                         << " (state: STAGED). "
+                         << "Conflicting session contains packages: ["
+                         << Join(conflicting_packages, ", ") << "]";
         }
       }
     }
@@ -1726,16 +1732,25 @@ Result<void> SnapshotDataDirectory(const std::string& base_dir,
       StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
                    rollback_id, pre_restore ? kPreRestoreSuffix : "");
   const Result<void> result = CreateDirIfNeeded(rollback_path, 0700);
+
   if (!result.has_value()) {
-    return Error() << "Failed to create snapshot directory for rollback "
-                   << rollback_id << " : " << result.error();
+    return Error() << "Failed to create snapshot directory " << rollback_path
+                   << " for rollback " << rollback_id
+                   << " (apex_name: " << apex_name << "): " << result.error();
   }
   auto from_path = StringPrintf("%s/%s/%s", base_dir.c_str(), kApexDataSubDir,
                                 apex_name.c_str());
   auto to_path =
       StringPrintf("%s/%s", rollback_path.c_str(), apex_name.c_str());
 
-  return ReplaceFiles(from_path, to_path);
+  Result<void> replace_result = ReplaceFiles(from_path, to_path);
+  if (!replace_result.has_value()) {
+    return Error() << "Failed to snapshot data from " << from_path << " to "
+                   << to_path << " for rollback " << rollback_id
+                   << " (apex_name: " << apex_name
+                   << "): " << replace_result.error();
+  }
+  return {};
 }
 
 /**
@@ -1752,17 +1767,24 @@ Result<void> RestoreDataDirectory(const std::string& base_dir,
       pre_restore ? kPreRestoreSuffix : "", apex_name.c_str());
   auto to_path = StringPrintf("%s/%s/%s", base_dir.c_str(), kApexDataSubDir,
                               apex_name.c_str());
+
   Result<void> result = ReplaceFiles(from_path, to_path);
   if (!result.has_value()) {
-    return result;
+    return Error() << "Failed to restore data from " << from_path << " to "
+                   << to_path << " for rollback " << rollback_id
+                   << " (apex_name: " << apex_name << "): " << result.error();
   }
   result = RestoreconPath(to_path);
   if (!result.has_value()) {
-    return result;
+    return Error() << "Failed to restorecon " << to_path << " for rollback "
+                   << rollback_id << " (apex_name: " << apex_name
+                   << "): " << result.error();
   }
   result = DeleteDir(from_path);
   if (!result.has_value()) {
-    LOG(ERROR) << "Failed to delete the snapshot: " << result.error();
+    LOG(ERROR) << "Failed to delete snapshot " << from_path << " for rollback "
+               << rollback_id << " (apex_name: " << apex_name
+               << "): " << result.error();
   }
   return {};
 }
@@ -2295,6 +2317,25 @@ Result<void> RevertActiveSessions(const std::string& crashing_native_process,
   if (active_sessions.empty()) {
     return Error() << "Revert requested, when there are no active sessions.";
   }
+
+  std::vector<std::string> reverting_packages;
+  std::vector<int> rollback_ids;
+  for (const auto& session : active_sessions) {
+    for (const auto& name : session.GetApexNames()) {
+      reverting_packages.push_back(name);
+    }
+    if (session.IsRollback()) {
+      rollback_ids.push_back(session.GetRollbackId());
+    }
+  }
+  LOG(INFO) << "Reverting active sessions. "
+            << "Crashing process: '" << crashing_native_process << "', "
+            << "Error message: '" << error_message << "', "
+            << "Reverting packages: [" << Join(reverting_packages, ", ") << "], "
+            << "Rollback IDs: [" << Join(rollback_ids, ", ") << "], "
+            << "supports_fs_checkpoint=" << (gSupportsFsCheckpoints ? "true" : "false") << ", "
+            << "in_fs_checkpoint_mode=" << (gInFsCheckpointMode ? "true" : "false") << ", "
+            << "uses_pinned_apex=" << (UsesPinnedApex() ? "true" : "false");
 
   // Before proceeding the actual revert, let's mark active sessions as
   // REVERT_IN_PROGRESS so that even if the revert fails we can resume revert
