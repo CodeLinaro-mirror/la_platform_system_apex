@@ -69,8 +69,11 @@ python_binary_host {
         "apex_manifest_proto",
     ],
     required: [
-        "avbtool",
         "conv_apex_manifest",
+    ],
+    runtime_host_tool_deps: [
+        "soong_zip",
+        "avbtool",
     ],
 }
 
