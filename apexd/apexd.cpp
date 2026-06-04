@@ -1619,14 +1619,20 @@ ActivationResult ActivateApexPackages(ActivationContext& ctx,
     }
   }
 
-  size_t worker_num =
-      android::sysprop::ApexProperties::boot_activation_threads().value_or(0);
-  // Setting number of workers to the number of packages to load
-  // This seems to provide the best performance
-  if (worker_num == 0) {
-    worker_num = apex_cnt;
+  size_t worker_num = 0;
+  if (mode == ActivationMode::kVmMode) {
+    // Let's limit the parallelization up to the hardware limit in a
+    // resource-constrained VM.
+    worker_num = std::max<size_t>(1uz, std::thread::hardware_concurrency());
   } else {
-    worker_num = std::min(apex_cnt, worker_num);
+    worker_num = sysprop::ApexProperties::boot_activation_threads().value_or(0);
+    // Setting number of workers to the number of packages to load
+    // This seems to provide the best performance
+    if (worker_num == 0) {
+      worker_num = apex_cnt;
+    } else {
+      worker_num = std::min(apex_cnt, worker_num);
+    }
   }
 
   ForEachParallel(worker_num, 0uz, apex_cnt, [&](size_t index) {
