@@ -119,7 +119,7 @@ Result<void> TryMain(std::vector<std::string> args) {
 int main(int argc, char** argv) {
   android::base::SetMinimumLogSeverity(android::base::ERROR);
   if (auto st = TryMain(std::vector<std::string>{argv, argv + argc});
-      !st.ok()) {
+      !st.has_value()) {
     std::cerr << st.error() << "\n";
     return 1;
   }

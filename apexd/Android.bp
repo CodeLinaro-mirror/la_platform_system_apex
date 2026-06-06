@@ -64,8 +64,8 @@ cc_defaults {
         "-Wunreachable-code-return",
         "-Wunused",
         "-Wused-but-marked-unused",
-    ] + select(release_flag("RELEASE_AVF_ENABLE_EARLY_VM"), {
-        true: ["-DRELEASE_AVF_ENABLE_EARLY_VM"],
+    ] + select(release_flag("RELEASE_DEPRECATE_RUNTIME_APEX"), {
+        true: ["-DRELEASE_DEPRECATE_RUNTIME_APEX"],
         default: [],
     }),
     tidy: true,
@@ -140,7 +140,6 @@ cc_binary {
         "libapexd_metrics_stats-deps",
     ],
     srcs: [
-        "apexd_dump.cpp",
         "apexd_main.cpp",
     ],
     static_libs: [
@@ -149,6 +148,10 @@ cc_binary {
         "libapexd_metrics_stats",
         "libapexd",
         "libapexservice",
+    ],
+    required: [
+        "apexd-lsof.sh",
+        "apexd_test_mount_empty_erofs_image",
     ],
     init_rc: ["apexd.rc"],
     // Just like the init, apexd should be able to run without
@@ -196,18 +199,24 @@ cc_library_static {
         "apex_flags_defaults",
         "libapexd-deps",
     ],
+    static_libs: [
+        "libdm_flags_cc_lib",
+    ],
     srcs: [
         "apex_blocklist.cpp",
         "apex_classpath.cpp",
         "apex_database.cpp",
         "apex_file_repository.cpp",
-        "apexd_brand_new_verifier.cpp",
         "apexd.cpp",
+        "apexd_brand_new_verifier.cpp",
+        "apexd_checkpoint.cpp",
         "apexd_dm.cpp",
+        "apexd_dump.cpp",
         "apexd_image_manager.cpp",
         "apexd_lifecycle.cpp",
         "apexd_loop.cpp",
         "apexd_metrics.cpp",
+        "apexd_mount.cpp",
         "apexd_private.cpp",
         "apexd_session.cpp",
         "apexd_verity.cpp",
@@ -507,6 +516,7 @@ cc_test {
         ":apex.apexd_test_f2fs_no_inst_key",
         ":apex.apexd_test_nocode",
         ":apex.apexd_test_v2",
+        ":apex.apexd_test_v3",
         ":apex.corrupted_b146895998",
         ":gen_key_mismatch_apex",
         ":gen_key_mismatch_apex_v2",
@@ -714,6 +724,21 @@ xsd_config {
     root_elements: ["apex-info-list"],
 }
 
+genrule {
+    name: "gen_apexd_test_mount_empty_erofs_image",
+    tools: ["mkfs.erofs"],
+    out: ["empty_erofs.img"],
+    cmd: "mkdir -p $(genDir)/dummy_root && " +
+        "$(location mkfs.erofs) -T 0 -U 00000000-0000-0000-0000-000000000000 $(out) $(genDir)/dummy_root",
+}
+
+prebuilt_etc {
+    name: "apexd_test_mount_empty_erofs_image",
+    src: ":gen_apexd_test_mount_empty_erofs_image",
+    filename: "empty_erofs.img",
+    sub_dir: "apexd",
+}
+
 cc_defaults {
     name: "libapexd_metrics_stats-deps",
     shared_libs: [
@@ -723,6 +748,7 @@ cc_defaults {
         "liblog",
     ],
     static_libs: [
+        "android.os.statsbootstrap_aidl-cpp",
         "libstatsbootstrap",
     ],
 }
@@ -750,7 +776,11 @@ cc_library_static {
 genrule {
     name: "statslog_apex.h",
     tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --header $(genDir)/statslog_apex.h --module apex --namespace stats,apex --bootstrap",
+    cmd: "$(location stats-log-api-gen) " +
+        "--header $(genDir)/statslog_apex.h " +
+        "--module apex " +
+        "--namespace stats,apex " +
+        "--interface bootstrap",
     out: [
         "statslog_apex.h",
     ],
@@ -759,7 +789,12 @@ genrule {
 genrule {
     name: "statslog_apex.cpp",
     tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --cpp $(genDir)/statslog_apex.cpp --module apex --namespace stats,apex --importHeader statslog_apex.h --bootstrap",
+    cmd: "$(location stats-log-api-gen) " +
+        "--cpp $(genDir)/statslog_apex.cpp " +
+        "--module apex " +
+        "--namespace stats,apex " +
+        "--importHeader statslog_apex.h " +
+        "--interface bootstrap",
     out: [
         "statslog_apex.cpp",
     ],

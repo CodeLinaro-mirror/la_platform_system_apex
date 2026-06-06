@@ -207,6 +207,89 @@ TEST(ApexImageManagerTest, UpdateApexListMultipleTimes) {
               HasValue(IsEmpty()));
 }
 
+TEST(ApexImageManagerTest, BackupAndRestore) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  // Prepare ACTIVE list
+  std::vector<ApexListEntry> list;
+  list.emplace_back("image1", "package1");
+  list.emplace_back("image2", "package2");
+  ASSERT_THAT(image_manager->UpdateApexList(ApexListType::ACTIVE, list), Ok());
+
+  // Create a backup
+  ASSERT_THAT(image_manager->BackupApexList(), Ok());
+
+  // Update ACTIVE list
+  ASSERT_THAT(image_manager->UpdateApexList(
+                  ApexListType::ACTIVE,
+                  UpdateApexListWithNewEntries(list, {{"image3", "package3"}})),
+              Ok());
+
+  // Restore
+  ASSERT_THAT(image_manager->RestoreApexList(), Ok());
+  ASSERT_THAT(image_manager->GetApexList(ApexListType::ACTIVE), HasValue(list));
+  // After restore, backup is cleaned up
+  ASSERT_THAT(image_manager->GetApexList(ApexListType::BACKUP),
+              HasValue(IsEmpty()));
+}
+
+TEST(ApexImageManagerTest, BackupAndRestore_RestoreNeedsBackup) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  // Prepare ACTIVE list
+  std::vector<ApexListEntry> list;
+  list.emplace_back("image1", "package1");
+  list.emplace_back("image2", "package2");
+  ASSERT_THAT(image_manager->UpdateApexList(ApexListType::ACTIVE, list), Ok());
+
+  // Restore fails because there's no BACKUP
+  ASSERT_THAT(image_manager->RestoreApexList(),
+              HasError(WithMessage(HasSubstr("Can't find backup file"))));
+
+  // ACTIVE is not modified
+  ASSERT_THAT(image_manager->GetApexList(ApexListType::ACTIVE), HasValue(list));
+}
+
+TEST(ApexImageManagerTest, BackupAndRestore_CreateBackupFromNothing) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  ASSERT_THAT(image_manager->BackupApexList(), Ok());
+  ASSERT_THAT(image_manager->GetApexList(ApexListType::BACKUP),
+              HasValue(IsEmpty()));
+}
+
+TEST(ApexImageManagerTest, BackupAndRestore_BackupOverwritesExistingBackup) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  // Create a backup
+  std::vector<ApexListEntry> list1;
+  list1.emplace_back("image1", "package1");
+  list1.emplace_back("image2", "package2");
+  ASSERT_THAT(image_manager->UpdateApexList(ApexListType::ACTIVE, list1), Ok());
+  ASSERT_THAT(image_manager->BackupApexList(), Ok());
+
+  // Create a new backup
+  std::vector<ApexListEntry> list2;
+  list2.emplace_back("image3", "package3");
+  ASSERT_THAT(image_manager->UpdateApexList(ApexListType::ACTIVE, list2), Ok());
+  ASSERT_THAT(image_manager->BackupApexList(), Ok());
+
+  ASSERT_THAT(image_manager->GetApexList(ApexListType::BACKUP),
+              HasValue(list2));
+}
+
 TEST(UpdateApexListWithNewEntries, AddNew) {
   auto list = std::vector<ApexListEntry>{};
   auto new_entries = std::vector<ApexListEntry>{
@@ -298,6 +381,66 @@ TEST(ApexStoragePerImageCreator, CreateImage_Overwrite) {
               HasValue(ResultOf("length", &IntervalsGetLength, Eq(100))));
   EXPECT_THAT(creator.CreateImage("a", 200),
               HasValue(ResultOf("length", &IntervalsGetLength, Eq(200))));
+}
+
+TEST(ApexImageManagerTest, UnmapImageIfExists) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  auto apex = ApexFile::Open(GetTestFile("apex.apexd_test.apex"));
+  ASSERT_THAT(apex, Ok());
+  auto images = image_manager->PinApexFiles(std::vector{*apex});
+  ASSERT_THAT(images, HasValue(SizeIs(1)));
+  auto image = images->at(0);
+
+  // Map the image to create a dm device.
+  auto dev = image_manager->MapImage(image);
+  ASSERT_THAT(dev, Ok());
+  ASSERT_THAT(image_manager->GetMappedPath(image), Optional(dev.value()));
+
+  // Unmap the image. This should succeed.
+  ASSERT_THAT(image_manager->UnmapImageIfExists(image), Ok());
+
+  // Verify the device is no longer mapped.
+  ASSERT_THAT(image_manager->GetMappedPath(image), Eq(std::nullopt));
+}
+
+TEST(ApexImageManagerTest, UnmapImageIfExists_NotMapped) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  // Unmapping an image that is not mapped (or doesn't exist) should still
+  // succeed without error.
+  ASSERT_THAT(image_manager->UnmapImageIfExists("non-existent-image"), Ok());
+}
+
+TEST(ApexImageManagerTest, UnmapAndDeleteImage) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  auto apex = ApexFile::Open(GetTestFile("apex.apexd_test.apex"));
+  ASSERT_THAT(apex, Ok());
+  auto images = image_manager->PinApexFiles(std::vector{*apex});
+  ASSERT_THAT(images, HasValue(SizeIs(1)));
+  auto image = images->at(0);
+
+  // Map the image.
+  auto dev = image_manager->MapImage(image);
+  ASSERT_THAT(dev, Ok());
+  ASSERT_THAT(image_manager->GetAllImages(), SizeIs(1));
+
+  // Unmap and delete the image.
+  ASSERT_THAT(image_manager->UnmapAndDeleteImage(image), Ok());
+
+  // Verify it's both unmapped and its metadata is deleted.
+  ASSERT_THAT(image_manager->GetMappedPath(image), Eq(std::nullopt));
+  ASSERT_THAT(image_manager->GetAllImages(), IsEmpty());
 }
 
 TEST(ApexStoragePerImageCreator, CleanUpOnExit) {

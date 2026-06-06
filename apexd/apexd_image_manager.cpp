@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <filesystem>
 #include <type_traits>
 
 #include "apex_image_list.pb.h"
@@ -55,6 +56,11 @@ using namespace std::chrono_literals;
 namespace android::apex {
 
 namespace {
+
+// Let's use 1 GiB as max-piece-size for SplitFiemap. This won't limit the max
+// APEX size, but avoid unnecessary file creation when creating SplitFiemap just
+// to identify the filesystem and determine its max-file-size.
+constexpr const uint64_t kMaxPieceSize = 1'073'741'824ull;  // 1GiB
 
 ApexImageManager* gImageManager;
 
@@ -86,17 +92,17 @@ Result<void> SendFile(const std::string& dest_path, const std::string& src_path,
   return SendFile(dest_fd, src_path, size);
 }
 
-Result<void> EnsureBlockDeviceIsUserdata(const std::string& bdev) {
+std::string GetDevicePathForFile(SplitFiemap* file) {
+  auto bdev_path = file->bdev_path();
+
   struct stat userdata, given;
-  if (!stat(bdev.c_str(), &given) && !stat(kUserdataDevice, &userdata)) {
+  if (!stat(bdev_path.c_str(), &given) && !stat(kUserdataDevice, &userdata)) {
     if (S_ISBLK(given.st_mode) && S_ISBLK(userdata.st_mode) &&
         given.st_rdev == userdata.st_rdev) {
-      return {};
+      return kUserdataDevice;
     }
-    return Error() << "Invalid device for the APEX storage, which should be "
-                   << kUserdataDevice << ", but is " << bdev;
   }
-  return ErrnoError() << "Failed to stat " << bdev;
+  return bdev_path;
 }
 
 // Find a unique "image" name for the apex name: e.g. com.android.foo_2.apex
@@ -213,13 +219,14 @@ Result<void> ApexStorageMetadata_Save(const ApexStorageMetadata& metadata,
   return {};
 }
 
-std::vector<std::string> ApexStorageMetadata_GetAllImageNames(
+std::vector<std::string> ApexStorageMetadata_GetKnownImageNames(
     const ApexStorageMetadata& metadata) {
   std::vector<std::string> image_names;
-  image_names.reserve(metadata.images_size());
+  image_names.reserve(metadata.images_size() + metadata.deleted_images_size());
   for (const auto& image_info : metadata.images()) {
     image_names.emplace_back(image_info.image_name());
   }
+  image_names.append_range(metadata.deleted_images());
   return image_names;
 }
 
@@ -261,18 +268,16 @@ std::vector<Interval> ExtentsToIntervals(const auto& extents) {
   return intervals;
 }
 
-uint64_t DeterminePinnedFileAlignment(const std::string& data_dir) {
-  std::string tempfile = data_dir + "/tempfile";
-  // Create the smallest file possible (one block).
-  auto writer = FiemapWriter::Open(tempfile, 1);
-  if (!writer) {
-    // fallback to 1, which leads to allocating a pinned file per apex.
-    return 1;
+Result<ApexImageInfo> ApexStorageMetadata_GetApexImageInfo(
+    const ApexStorageMetadata& metadata, const std::string& image) {
+  auto it = std::find_if(
+      metadata.images().begin(), metadata.images().end(),
+      [&](const auto& image_info) { return image_info.image_name() == image; });
+  if (it == metadata.images().end()) {
+    return Error() << "Failed to find image " << image;
   }
-  auto intervals = ExtentsToIntervals(writer->extents());
-  auto allocated_size = IntervalsGetLength(intervals);
-  unlink(tempfile.c_str());
-  return allocated_size;
+  return ApexImageInfo{metadata.data_bdev(), ExtentsToIntervals(it->extents()),
+                       it->mtime()};
 }
 
 std::vector<Interval> ApexStorageMetadata_GetUsedExtents(
@@ -328,18 +333,25 @@ Result<DmDevice> CreateDmLinear(const std::string& name,
 }
 
 Result<std::unique_ptr<SplitFiemap>> OpenOrCreateApexStorage(
-    const std::string& storage_path, uint64_t initial_size) {
+    const std::string& data_dir, uint64_t initial_size) {
+  auto storage_path = data_dir + "/apex.img";
   auto storage = SplitFiemap::Open(storage_path);
   if (!storage) {
-    storage = SplitFiemap::Create(storage_path, initial_size, 0);
+    storage = SplitFiemap::Create(storage_path, initial_size,
+                                  /*max_piece_size=*/kMaxPieceSize);
     if (!storage) {
       return Error() << "Failed to create APEX storage at " << storage_path;
     }
   }
-  // The SplitFiemap should be on top of "userdata" partition.
-  auto block_dev = storage->bdev_path();
-  OR_RETURN(EnsureBlockDeviceIsUserdata(block_dev));
   return storage;
+}
+
+void DeleteApexStorage(const std::string& data_dir) {
+  auto storage_path = data_dir + "/apex.img";
+  std::string err;
+  if (!SplitFiemap::RemoveSplitFiles(storage_path, &err)) {
+    LOG(ERROR) << "Failed to delete apex.img: " << err;
+  }
 }
 
 // Heuristic: it's typical for f2fs to use 2 MiB alignment for pinned file
@@ -353,9 +365,9 @@ static bool HasApexStoragePerImage(const ApexStorageMetadata& metadata) {
 }
 
 Result<std::unique_ptr<FreeSpaceAllocator>> FreeSpaceAllocator::Create(
-    const std::string& storage_path, uint64_t initial_size,
+    const std::string& data_dir, uint64_t initial_size,
     const std::vector<Interval>& used_extents) {
-  auto storage = OR_RETURN(OpenOrCreateApexStorage(storage_path, initial_size));
+  auto storage = OR_RETURN(OpenOrCreateApexStorage(data_dir, initial_size));
   // Calculate free space by subtracting APEX allocation from the entire APEX
   // Storage.
   auto free_extents =
@@ -370,7 +382,8 @@ Result<std::unique_ptr<FreeSpaceAllocator>> FreeSpaceAllocator::Create(
               << " bytes) is not enough for incoming APEXes (" << initial_size
               << " bytes). Growing it by " << (initial_size - free_space)
               << " bytes.";
-    if (!storage->Grow(initial_size - free_space)) {
+    if (!storage->Grow(initial_size - free_space,
+                       /*max_piece_size=*/kMaxPieceSize)) {
       return Error() << "Failed to grow apex.img";
     }
     // Update free extents after growing
@@ -459,11 +472,25 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
   auto storage_metadata_path = GetApexStorageMetadataPath();
   auto metadata = OR_RETURN(ApexStorageMetadata_Load(storage_metadata_path));
 
-  // Determine the allocation alignment of pinned files first.
-  if (metadata.allocation_alignment() == 0) {
-    auto alignment = DeterminePinnedFileAlignment(data_dir_);
-    metadata.set_allocation_alignment(alignment);
-    LOG(INFO) << "Allocation alignment is " << alignment;
+  // Determine the allocation alignment of pinned files and the bdev path.
+  if (metadata.allocation_alignment() == 0 || metadata.data_bdev().empty()) {
+    // Create a single shared split-file (apex.img) with initial_size = 1. The
+    // file will be created as the minimum allocation size.
+    auto storage = OR_RETURN(OpenOrCreateApexStorage(data_dir_, 1));
+    auto allocated = IntervalsGetLength(ExtentsToIntervals(storage->extents()));
+    metadata.set_allocation_alignment(allocated);
+    metadata.set_data_bdev(GetDevicePathForFile(storage.get()));
+    LOG(INFO) << "Initializing APEX storage metadata: block_dev="
+              << metadata.data_bdev()
+              << ", alloc_unit=" << metadata.allocation_alignment()
+              << ", per_apex=" << HasApexStoragePerImage(metadata);
+    OR_RETURN(ApexStorageMetadata_Save(metadata, storage_metadata_path));
+
+    // If it's small (<= 2 MiB), then let's remove it and use "per-apex" storage
+    // instead.
+    if (HasApexStoragePerImage(metadata)) {
+      DeleteApexStorage(data_dir_);
+    }
   }
 
   // If the alignment is small (e.g. 2 MiB), use the one backing/pinned file per
@@ -479,10 +506,9 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
       new_apex_size += OR_RETURN(GetFileSize(apex_path));
     }
 
-    auto storage_path = data_dir_ + "/apex.img";
     auto used_extents = ApexStorageMetadata_GetUsedExtents(metadata);
     image_creator = OR_RETURN(
-        FreeSpaceAllocator::Create(storage_path, new_apex_size, used_extents));
+        FreeSpaceAllocator::Create(data_dir_, new_apex_size, used_extents));
   }
 
   // Now, okay to store incoming APEX files to the store.
@@ -492,7 +518,7 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
   for (const auto& apex_file : apex_files) {
     // Get a unique "image" name from the apex name
     auto image_name =
-        AllocateNewName(ApexStorageMetadata_GetAllImageNames(metadata),
+        AllocateNewName(ApexStorageMetadata_GetKnownImageNames(metadata),
                         apex_file.GetManifest().name());
     new_images.emplace_back(image_name);
 
@@ -508,8 +534,9 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
     // Now, copy the apex file to the APEX storage thru the dm-linear block
     // device which bypasseses the filesystem (/data) and encyryption layer
     // (dm-default-key).
-    auto dev = OR_RETURN(CreateDmLinear(image_name, kUserdataDevice, extents,
-                                        /*read_only=*/false));
+    auto dev =
+        OR_RETURN(CreateDmLinear(image_name, metadata.data_bdev(), extents,
+                                 /*read_only=*/false));
     OR_RETURN(SendFile(dev.GetDevPath(), apex_path, file_size));
   }
 
@@ -532,6 +559,13 @@ Result<void> ApexImageManager::DeleteImage(const std::string& image) {
   // Erase the entry and save the updated metadata
   metadata.mutable_images()->erase(it);
 
+  // Keep the name of deleted image to avoid name conflicts during the current
+  // boot. Note that non-staged installation may fail to delete DM devices
+  // created for this image. In such a case, using that name for the new image
+  // will fail to create DM devices for the image. Deleted image names can be
+  // cleared on boot-completion.
+  metadata.add_deleted_images(image);
+
   if (HasApexStoragePerImage(metadata)) {
     auto storage_path = data_dir_ + "/" + image;
     std::string message;
@@ -551,13 +585,55 @@ std::vector<std::string> ApexImageManager::GetAllImages() const {
   std::vector<std::string> images;
   auto metadata_path = GetApexStorageMetadataPath();
   auto metadata = ApexStorageMetadata_Load(metadata_path);
-  if (metadata.ok()) {
+  if (metadata.has_value()) {
     images.reserve(metadata->images_size());
     for (const auto& image : metadata->images()) {
       images.emplace_back(image.image_name());
     }
   }
   return images;
+}
+
+Result<void> ApexImageManager::RemoveUnreferencedImages() const {
+  // Pinned files use ".apex" suffix
+  auto image_files =
+      OR_RETURN(FindFilesBySuffix(data_dir_, {kDmLinearApexSuffix}));
+
+  // Remove the pinned image files if it's not in the list of pinned images.
+  auto all_images = GetAllImages();
+  for (const auto& image_file : image_files) {
+    auto name = base::Basename(image_file);
+    if (std::ranges::contains(all_images, name)) {
+      continue;
+    }
+    std::string err;
+    if (!SplitFiemap::RemoveSplitFiles(image_file, &err)) {
+      return Error() << "Failed to delete " << image_file << ": " << err;
+    }
+  }
+
+  // In case the device uses the single/shared pinned image file (apex.img),
+  // remove it only when the list of pinned images is empty.
+  if (all_images.empty()) {
+    DeleteApexStorage(data_dir_);
+  }
+  return {};
+}
+
+void ApexImageManager::ClearDeletedImageNames() const {
+  auto metadata_path = GetApexStorageMetadataPath();
+  auto metadata = ApexStorageMetadata_Load(metadata_path);
+  if (!metadata.has_value()) {
+    LOG(ERROR) << "Failed to load APEX Storage Metadata: " << metadata.error();
+  }
+  if (metadata->deleted_images().empty()) {
+    return;
+  }
+  metadata->clear_deleted_images();
+  if (auto st = ApexStorageMetadata_Save(*metadata, metadata_path);
+      !st.has_value()) {
+    LOG(ERROR) << "Failed to save APEX Storage Metadata: " << st.error();
+  }
 }
 
 std::optional<std::string> ApexImageManager::FindPinnedApex(
@@ -593,25 +669,11 @@ std::optional<std::string> ApexImageManager::GetMappedPath(
   return std::nullopt;
 }
 
-Result<std::vector<Interval>> ApexImageManager::GetImageExtents(
-    const std::string& image) {
-  auto info = OR_RETURN(GetApexImageInfo(image));
-  return info.extents;
-}
-
 Result<ApexImageInfo> ApexImageManager::GetApexImageInfo(
     const std::string& image) {
   auto metadata_path = GetApexStorageMetadataPath();
   auto metadata = OR_RETURN(ApexStorageMetadata_Load(metadata_path));
-
-  // get extents of the image.
-  auto it = std::find_if(
-      metadata.images().begin(), metadata.images().end(),
-      [&](const auto& image_info) { return image_info.image_name() == image; });
-  if (it == metadata.images().end()) {
-    return Error() << "Failed to find image " << image;
-  }
-  return ApexImageInfo{ExtentsToIntervals(it->extents()), it->mtime()};
+  return ApexStorageMetadata_GetApexImageInfo(metadata, image);
 }
 
 Result<std::string> ApexImageManager::MapImage(const std::string& image) {
@@ -621,20 +683,13 @@ Result<std::string> ApexImageManager::MapImage(const std::string& image) {
     return *path;
   }
 
-  // Otherwise, map the image to a dm-linear device:
-  // 1. get the extents of the image
-  // 2. create a dm-linear device with the extent
-
-  // get extents of the image.
+  // Otherwise, map the image to a dm-linear device and then set mtime
   auto info = OR_RETURN(GetApexImageInfo(image));
-  auto extents = info.extents;
-  auto mtime = info.mtime;
 
-  // create a dm-linear device on the userdata partition
   auto dev = OR_RETURN(
-      CreateDmLinear(image, kUserdataDevice, extents, /*read_only=*/true));
+      CreateDmLinear(image, info.bdev, info.extents, /*read_only=*/true));
   auto dev_path = dev.GetDevPath();
-  OR_RETURN(SetLastModifiedTime(dev_path, mtime));
+  OR_RETURN(SetLastModifiedTime(dev_path, info.mtime));
   dev.Release();  // dm-linear device should not be deleted on exit
   return dev_path;
 }
@@ -650,7 +705,7 @@ Result<void> ApexImageManager::UnmapImage(const std::string& image) {
 
 Result<void> ApexImageManager::UnmapImageIfExists(const std::string& image) {
   auto& dm = DeviceMapper::Instance();
-  if (!dm.DeleteDeviceIfExists(image)) {
+  if (!dm.DeleteDeviceIfExists(image, 1s)) {
     return Error() << "Failed to unmap image " << image;
   }
   return {};
@@ -667,6 +722,27 @@ std::string ApexImageManager::GetApexListFile(ApexListType list_type) const {
 
 std::string ApexImageManager::GetApexStorageMetadataPath() const {
   return metadata_dir_ + "/apex.img.metadata";
+}
+
+Result<void> ApexImageManager::BackupApexList() {
+  auto active_list = OR_RETURN(GetApexList(ApexListType::ACTIVE));
+  OR_RETURN(UpdateApexList(ApexListType::BACKUP, active_list));
+  LOG(INFO) << "Backed up the active set of APEX packages";
+  return {};
+}
+
+Result<void> ApexImageManager::RestoreApexList() {
+  auto backup_list_file = GetApexListFile(ApexListType::BACKUP);
+  if (!OR_RETURN(PathExists(backup_list_file))) {
+    return Error() << "Can't find backup file: " << backup_list_file;
+  }
+  auto active_list_file = GetApexListFile(ApexListType::ACTIVE);
+  if (rename(backup_list_file.c_str(), active_list_file.c_str()) == -1) {
+    return ErrnoError() << "Fail to rename " << backup_list_file << " to "
+                        << active_list_file;
+  }
+  LOG(INFO) << "Restored the active set of APEX packages";
+  return {};
 }
 
 Result<void> ApexImageManager::UpdateApexList(
@@ -702,6 +778,15 @@ ApexImageManager* GetImageManager() { return gImageManager; }
 
 void InitializeImageManager(ApexImageManager* image_manager) {
   gImageManager = image_manager;
+}
+
+Result<void> ApexImageManager::WaitForDataBlockDevice() {
+  auto metadata_path = GetApexStorageMetadataPath();
+  auto metadata = OR_RETURN(ApexStorageMetadata_Load(metadata_path));
+  if (metadata.data_bdev().empty()) {
+    return {};
+  }
+  return WaitForFile(metadata.data_bdev(), 10s);
 }
 
 std::unique_ptr<ApexImageManager> ApexImageManager::Create(

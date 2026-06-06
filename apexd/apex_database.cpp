@@ -25,6 +25,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -61,8 +62,8 @@ enum BlockDeviceType {
   DeviceMapperDevice,
 };
 
-const fs::path kDevBlock = "/dev/block";
-const fs::path kSysBlock = "/sys/block";
+[[clang::no_destroy]] const fs::path kDevBlock = "/dev/block";
+[[clang::no_destroy]] const fs::path kSysBlock = "/sys/block";
 
 class BlockDevice {
   std::string name;  // loopN, dm-N, ...
@@ -97,20 +98,12 @@ class BlockDevice {
         slaves.push_back(dev);
       }
     });
-    if (!status.ok()) {
+    if (!status.has_value()) {
       LOG(WARNING) << status.error();
     }
     return slaves;
   }
 };
-
-std::pair<fs::path, fs::path> ParseMountInfo(const std::string& mount_info) {
-  const auto& tokens = Split(mount_info, " ");
-  if (tokens.size() < 2) {
-    return std::make_pair("", "");
-  }
-  return std::make_pair(tokens[0], tokens[1]);
-}
 
 std::pair<std::string, int> ParseMountPoint(const std::string& mount_point) {
   auto package_id = fs::path(mount_point).filename();
@@ -195,11 +188,45 @@ std::string ReplaceSuffix(std::string_view str, std::string_view old_suffix,
   return std::string(str);
 }
 
-Result<MountedApexData> ResolveMountInfo(const BlockDevice& block,
-                                         const std::string& mount_point) {
-  MountedApexData result;
-  result.mount_point = mount_point;
+bool IsBlockDevice(const fs::path& device) {
+  return StartsWith(device.native(), kDevBlock.native());
+}
 
+}  // namespace
+
+std::optional<MountInfo> ParseMountInfo(const std::string& mount_info) {
+  const auto& tokens = Split(mount_info, " ");
+  if (tokens.size() < 4) {
+    return std::nullopt;
+  }
+  return MountInfo{
+      .device = tokens[0],
+      .mount_point = tokens[1],
+      .fs = tokens[2],
+      .mount_options = tokens[3],
+  };
+}
+
+Result<MountedApexData> ResolveMountInfo(const MountInfo& mount_info) {
+  MountedApexData result;
+  result.mount_point = mount_info.mount_point;
+
+  // At this point, mount_info.device is either block device or plain apex file.
+  if (!IsBlockDevice(mount_info.device)) {
+    // File-backed mount erofs apex file
+    if (mount_info.fs != "erofs") {
+      return Error() << "File-backed mount is supported for erofs, but not "
+                     << mount_info.fs;
+    }
+    if (mount_info.mount_options.find("fsoffset=") == std::string::npos) {
+      return Error()
+             << "Fsoffset= option is missing for erofs file-backed mount";
+    }
+    result.full_path = mount_info.device;
+    return result;
+  }
+
+  BlockDevice block{mount_info.device};
   // Now, see if it is dm-verity or loop mounted
   switch (block.GetType()) {
     case LoopDevice: {
@@ -218,15 +245,21 @@ Result<MountedApexData> ResolveMountInfo(const BlockDevice& block,
         } break;
         case DeviceMapperDevice: {
           result.linear_name = OR_RETURN(underlying.GetProperty("dm/name"));
-          auto dm_name_for_apex =
+          auto base_device_name =
               ReplaceSuffix(result.linear_name, kDmLinearPayloadSuffix, "");
-          DeviceMapper& dm = DeviceMapper::Instance();
-          std::string dev_path_for_apex;
-          if (!dm.GetDmDevicePathByName(dm_name_for_apex, &dev_path_for_apex)) {
-            return Error() << "Failed to get path of dm device "
-                           << dm_name_for_apex;
+          if (base_device_name == result.verity_name) {  // Block apex
+            auto block_apex = OR_RETURN(GetUnderlying(underlying));
+            result.full_path = block_apex.DevPath();
+          } else {  // Pinned apex
+            DeviceMapper& dm = DeviceMapper::Instance();
+            std::string dev_path_for_apex;
+            if (!dm.GetDmDevicePathByName(base_device_name,
+                                          &dev_path_for_apex)) {
+              return Error()
+                     << "Failed to get path of dm device " << base_device_name;
+            }
+            result.full_path = dev_path_for_apex;
           }
-          result.full_path = dev_path_for_apex;
         } break;
         default:
           return Error() << "Unknown underlying device type for dm-verity:"
@@ -242,13 +275,12 @@ Result<MountedApexData> ResolveMountInfo(const BlockDevice& block,
   return result;
 }
 
-}  // namespace
-
 // Parses active APEX mounts from /proc/mounts and populates the DB.
 //
 // /apex/<package-id> can be mounted from
 // - /dev/block/loopX : loop device
 // - /dev/block/dm-X : dm-verity
+// - /system/apex/com.android.foo.apex : EROFS file-backed mount
 //
 // (For more information about APEX mounts, please refer to MountPackageImpl())
 //
@@ -261,6 +293,9 @@ Result<MountedApexData> ResolveMountInfo(const BlockDevice& block,
 // - Dm-linear device is created on top of userdata partition which represents
 //   the APEX payload
 //
+// In case of EROFS file-backed mount, the original APEX can be read from
+// /proc/mounts directly.
+//
 // Need to read /proc/mounts on startup since apexd can start
 // at any time (It's a lazy service).
 void MountedApexDatabase::PopulateFromMounts()
@@ -271,9 +306,13 @@ void MountedApexDatabase::PopulateFromMounts()
   std::string line;
   std::lock_guard lock(mounted_apexes_mutex_);
   while (std::getline(mounts, line)) {
-    auto [block, mount_point] = ParseMountInfo(line);
-    // TODO(b/158469914): distinguish between temp and non-temp mounts
-    if (fs::path(mount_point).parent_path() != kApexRoot) {
+    auto mount_info_opt = ParseMountInfo(line);
+    if (!mount_info_opt) {
+      continue;
+    }
+    const auto& mount_info = *mount_info_opt;
+    const auto& mount_point = mount_info.mount_point;
+    if (mount_point.parent_path() != kApexRoot) {
       continue;
     }
     if (IsActiveMountPoint(mount_point)) {
@@ -282,8 +321,8 @@ void MountedApexDatabase::PopulateFromMounts()
     if (IsTempMountPoint(mount_point)) {
       continue;
     }
-    auto mount_data = ResolveMountInfo(BlockDevice(block), mount_point);
-    if (!mount_data.ok()) {
+    auto mount_data = ResolveMountInfo(mount_info);
+    if (!mount_data.has_value()) {
       LOG(WARNING) << "Can't resolve mount info " << mount_data.error();
       continue;
     }

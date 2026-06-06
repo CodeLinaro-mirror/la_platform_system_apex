@@ -126,5 +126,45 @@ TEST(ApexManifestTest, NoCode) {
   EXPECT_TRUE(apex_manifest->nocode());
 }
 
+TEST(ApexManifestTest, InvalidNameDot) {
+  ApexManifest manifest;
+  manifest.set_name(".");
+  manifest.set_version(1);
+  auto apex_manifest = ParseManifest(ToString(manifest));
+  ASSERT_FALSE(apex_manifest.ok());
+  EXPECT_EQ(apex_manifest.error().message(),
+            std::string("APEX name can't be \".\" or \"..\""));
+}
+
+TEST(ApexManifestTest, InvalidNameDotDot) {
+  ApexManifest manifest;
+  manifest.set_name("..");
+  manifest.set_version(1);
+  auto apex_manifest = ParseManifest(ToString(manifest));
+  ASSERT_FALSE(apex_manifest.ok());
+  EXPECT_EQ(apex_manifest.error().message(),
+            std::string("APEX name can't be \".\" or \"..\""));
+}
+
+TEST(ApexManifestTest, InvalidNameIllegalChar) {
+  ApexManifest manifest;
+  manifest.set_name("com.android.apex@v1");
+  manifest.set_version(1);
+  auto apex_manifest = ParseManifest(ToString(manifest));
+  ASSERT_FALSE(apex_manifest.ok());
+  EXPECT_EQ(apex_manifest.error().message(),
+            std::string("APEX name com.android.apex@v1 contains invalid character: @"));
+}
+
+TEST(ApexManifestTest, InvalidNameHyphen) {
+  ApexManifest manifest;
+  manifest.set_name("com.android.apex-v1");
+  manifest.set_version(1);
+  auto apex_manifest = ParseManifest(ToString(manifest));
+  ASSERT_FALSE(apex_manifest.ok());
+  EXPECT_EQ(apex_manifest.error().message(),
+            std::string("APEX name com.android.apex-v1 contains invalid character: -"));
+}
+
 }  // namespace apex
 }  // namespace android

@@ -19,6 +19,8 @@ package com.android.tests.apex;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 import static org.junit.Assume.assumeTrue;
 
@@ -30,6 +32,7 @@ import com.android.tests.rollback.host.AbandonSessionsRule;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.testtype.DeviceJUnit4ClassRunner;
 import com.android.tradefed.testtype.junit4.BaseHostJUnit4Test;
+import com.android.tradefed.util.FileUtil;
 
 import org.junit.After;
 import org.junit.Before;
@@ -40,6 +43,7 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.io.FileInputStream;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -89,6 +93,8 @@ public class ApexdHostTest extends BaseHostJUnit4Test  {
     public void testOrphanedApexIsNotActivated() throws Exception {
         assumeTrue("Device does not support updating APEX", mHostUtils.isApexUpdateSupported());
         assumeTrue("Device requires root", getDevice().isAdbRoot());
+        assumeFalse("Device uses mount-before-data", isMountBeforeDataEnabled());
+
         try {
             assertThat(getDevice().pushFile(mHostUtils.getTestFile("apex.apexd_test_v2.apex"),
                     "/data/apex/active/apexd_test_v2.apex")).isTrue();
@@ -105,10 +111,13 @@ public class ApexdHostTest extends BaseHostJUnit4Test  {
             getDevice().executeShellV2Command("rm /data/apex/active/apexd_test_v2.apex");
         }
     }
+
     @Test
     public void testApexWithoutPbIsNotActivated() throws Exception {
         assumeTrue("Device does not support updating APEX", mHostUtils.isApexUpdateSupported());
         assumeTrue("Device requires root", getDevice().isAdbRoot());
+        assumeFalse("Device uses mount-before-data", isMountBeforeDataEnabled());
+
         final String testApexFile = "com.android.apex.cts.shim.v2_no_pb.apex";
         try {
             assertThat(getDevice().pushFile(mHostUtils.getTestFile(testApexFile),
@@ -124,88 +133,6 @@ public class ApexdHostTest extends BaseHostJUnit4Test  {
                     Duration.ofMinutes(3));
         } finally {
             getDevice().executeShellV2Command("rm /data/apex/active/" + testApexFile);
-        }
-    }
-
-    @Test
-    public void testApexWithoutPbIsNotActivated_ProductPartitionHasOlderVersion()
-            throws Exception {
-        assumeTrue("Device does not support updating APEX", mHostUtils.isApexUpdateSupported());
-        assumeTrue("Device requires root", getDevice().isAdbRoot());
-
-        try {
-            getDevice().remountSystemWritable();
-            // In case remount requires a reboot, wait for boot to complete.
-            assertWithMessage("Timed out waiting for device to boot").that(
-                    getDevice().waitForBootComplete(Duration.ofMinutes(2).toMillis())).isTrue();
-
-            final File v1 = mHostUtils.getTestFile("apex.apexd_test.apex");
-            getDevice().pushFile(v1, "/product/apex/apex.apexd_test.apex");
-
-            final File v2_no_pb = mHostUtils.getTestFile("apex.apexd_test_v2_no_pb.apex");
-            getDevice().pushFile(v2_no_pb, "/data/apex/active/apex.apexd_test_v2_no_pb.apex");
-
-            getDevice().reboot();
-            assertWithMessage("Timed out waiting for device to boot").that(
-                    getDevice().waitForBootComplete(Duration.ofMinutes(2).toMillis())).isTrue();
-
-            final Set<ITestDevice.ApexInfo> activeApexes = getDevice().getActiveApexes();
-            assertThat(activeApexes).contains(new ITestDevice.ApexInfo(
-                    "com.android.apex.test_package", 1L));
-            assertThat(activeApexes).doesNotContain(new ITestDevice.ApexInfo(
-                    "com.android.apex.test_package", 2L));
-
-            // v2_no_pb should be deleted
-            mHostUtils.waitForFileDeleted("/data/apex/active/apex.apexd_test_v2_no_pb.apex",
-                    Duration.ofMinutes(3));
-        } finally {
-            getDevice().remountSystemWritable();
-            assertWithMessage("Timed out waiting for device to boot").that(
-                    getDevice().waitForBootComplete(Duration.ofMinutes(2).toMillis())).isTrue();
-
-            getDevice().executeShellV2Command("rm /product/apex/apex.apexd_test.apex");
-            getDevice().executeShellV2Command("rm /data/apex/active/apex.apexd_test_v2_no_pb.apex");
-        }
-    }
-
-    @Test
-    public void testApexWithoutPbIsNotActivated_ProductPartitionHasNewerVersion()
-            throws Exception {
-        assumeTrue("Device does not support updating APEX", mHostUtils.isApexUpdateSupported());
-        assumeTrue("Device requires root", getDevice().isAdbRoot());
-
-        try {
-            getDevice().remountSystemWritable();
-            // In case remount requires a reboot, wait for boot to complete.
-            assertWithMessage("Timed out waiting for device to boot").that(
-                    getDevice().waitForBootComplete(Duration.ofMinutes(2).toMillis())).isTrue();
-
-            final File v3 = mHostUtils.getTestFile("apex.apexd_test_v3.apex");
-            getDevice().pushFile(v3, "/product/apex/apex.apexd_test_v3.apex");
-
-            final File v2_no_pb = mHostUtils.getTestFile("apex.apexd_test_v2_no_pb.apex");
-            getDevice().pushFile(v2_no_pb, "/data/apex/active/apex.apexd_test_v2_no_pb.apex");
-
-            getDevice().reboot();
-            assertWithMessage("Timed out waiting for device to boot").that(
-                    getDevice().waitForBootComplete(Duration.ofMinutes(2).toMillis())).isTrue();
-
-            final Set<ITestDevice.ApexInfo> activeApexes = getDevice().getActiveApexes();
-            assertThat(activeApexes).contains(new ITestDevice.ApexInfo(
-                    "com.android.apex.test_package", 3L));
-            assertThat(activeApexes).doesNotContain(new ITestDevice.ApexInfo(
-                    "com.android.apex.test_package", 2L));
-
-            // v2_no_pb should be deleted
-            mHostUtils.waitForFileDeleted("/data/apex/active/apex.apexd_test_v2_no_pb.apex",
-                    Duration.ofMinutes(3));
-        } finally {
-            getDevice().remountSystemWritable();
-            assertWithMessage("Timed out waiting for device to boot").that(
-                    getDevice().waitForBootComplete(Duration.ofMinutes(2).toMillis())).isTrue();
-
-            getDevice().executeShellV2Command("rm /product/apex/apex.apexd_test_v3.apex");
-            getDevice().executeShellV2Command("rm /data/apex/active/apex.apexd_test_v2_no_pb.apex");
         }
     }
 
@@ -359,9 +286,11 @@ public class ApexdHostTest extends BaseHostJUnit4Test  {
 
         File apexFile = mHostUtils.getTestFile(apex_filename);
 
-        // Try to install it, we should get an error
         String error = mHostUtils.installRebootlessPackage(apexFile);
         assertThat(error).isNull();
+
+        getDevice().uninstallPackage("com.android.hardware.wifi");
+        getDevice().reboot();
     }
 
     /**
@@ -412,5 +341,52 @@ public class ApexdHostTest extends BaseHostJUnit4Test  {
         String error = mHostUtils.installRebootlessPackage(apexFile);
         assertThat(error).isNotNull();
         assertThat(error).contains("No device manifest");
+    }
+
+    /**
+     * Test to ensure that multiple APEXes can be installed. To simulate mainline updates,
+     * pulling "com.google.android.*" packages from /system and install them as a group.
+     */
+    @Test
+    public void testInstallMultiPackages() throws Exception {
+        assumeTrue("Device does not support updating APEX", mHostUtils.isApexUpdateSupported());
+        assumeTrue("Device requires root", getDevice().isAdbRoot());
+
+        var installedPackages = new ArrayList<String>();
+        var localApexFiles = new ArrayList<String>();
+        // pull active /system/apex/com.google.android.* APEXes into a temp dir
+        var tempDir = FileUtil.createTempDir("apex");
+        for (var ai : getDevice().getActiveApexes()) {
+            if (ai.sourceDir.startsWith("/system/") && ai.name.startsWith("com.google.android.")) {
+                var localFile = new File(tempDir, ai.name + ".apex");
+                assertTrue(getDevice().pullFile(ai.sourceDir, localFile));
+
+                localApexFiles.add(localFile.toString());
+                installedPackages.add(ai.name);
+            }
+        }
+        try {
+            // install pulled APEXes with `adb install-multi-package`
+            var args = new ArrayList<String>();
+            args.add("install-multi-package");
+            args.addAll(localApexFiles);
+            getDevice().executeAdbCommand(args.toArray(new String[0]));
+            getDevice().reboot();
+            assertWithMessage("Timed out waiting for device to boot").that(
+                        getDevice().waitForBootComplete(Duration.ofMinutes(2).toMillis())).isTrue();
+
+            // check if installed APEXes are activated
+            for (var ai : getDevice().getActiveApexes()) {
+                if (installedPackages.contains(ai.name)) {
+                    assertFalse(ai.isFactory);
+                }
+            }
+        } finally {
+            // uninstall them as cleanup
+            for (var packageName : installedPackages) {
+                getDevice().uninstallPackage(packageName);
+            }
+            getDevice().reboot();
+        }
     }
 }

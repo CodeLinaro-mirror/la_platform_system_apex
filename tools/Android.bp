@@ -69,8 +69,11 @@ python_binary_host {
         "apex_manifest_proto",
     ],
     required: [
-        "avbtool",
         "conv_apex_manifest",
+    ],
+    runtime_host_tool_deps: [
+        "soong_zip",
+        "avbtool",
     ],
 }
 
@@ -154,12 +157,78 @@ python_binary_host {
 python_binary_host {
     name: "brand_new_apex_verifier",
     srcs: ["brand_new_apex_verifier.py"],
-    version: {
-        py3: {
-            embedded_launcher: true,
-        },
-    },
     libs: [
         "apex_blocklist_proto",
     ],
+}
+
+sh_binary {
+    name: "apexd-lsof.sh",
+    src: "apexd-lsof.sh",
+}
+
+genrule {
+    name: "static_apexer_tools",
+    tools: [
+        ":soong_zip",
+        "signapk",
+        ":aapt2",
+        ":apexer",
+        ":avbtool",
+        ":deapexer",
+        ":debugfs_static",
+        ":blkid_static",
+        ":e2fsdroid",
+        ":fsck.erofs",
+        ":mkfs.erofs",
+        ":merge_zips",
+        ":mke2fs",
+        ":resize2fs",
+        ":sefcontext_compile",
+        ":zipalign",
+        ":fec",
+    ],
+    host_first_srcs: [
+        ":libconscrypt_openjdk_jni",
+        ":libfec_rs",
+    ],
+    out: [
+        "signapk.jar",
+        "libconscrypt_openjdk_jni.so",
+        "libfec_rs.so",
+        "fec",
+        "aapt2",
+        "apexer",
+        "avbtool",
+        "deapexer",
+        "debugfs_static",
+        "blkid_static",
+        "e2fsdroid",
+        "fsck.erofs",
+        "mkfs.erofs",
+        "merge_zips",
+        "mke2fs",
+        "resize2fs",
+        "sefcontext_compile",
+        "soong_zip",
+        "zipalign",
+    ],
+    cmd: select(soong_config_variable("ANDROID", "BUILD_HOST_static"), {
+        true: "HOST_OUT_BIN=$$(dirname $(location :soong_zip)) && " +
+            "HOST_SOONG_OUT=$$(dirname $$(dirname $$HOST_OUT_BIN)) && " +
+            "SIGNAPK_JAR=$$(find $$HOST_SOONG_OUT -name \"signapk.jar\" | head -n 1) && " +
+            "[ -z \"$$SIGNAPK_JAR\" ] && SIGNAPK_JAR=$$HOST_OUT_BIN/../framework/signapk.jar; " +
+            "[ -f \"$$SIGNAPK_JAR\" ] && cp $${SIGNAPK_JAR} $(genDir) || { echo \"signapk.jar not found\" >&2; exit 1; } && " +
+            "cp $(location :libconscrypt_openjdk_jni) $(genDir)/libconscrypt_openjdk_jni.so && " +
+            "cp $(location :libfec_rs) $(genDir)/libfec_rs.so && " +
+            "cp $${HOST_OUT_BIN}/* $(genDir)",
+        default: "echo \"You must export BUILD_HOST_static to build static_apexer_tools.\" >&2 && exit 1",
+    }),
+    dist: {
+        dir: "static_apexer_tools",
+        targets: ["static_apexer_tools"],
+    },
+    // The error message if BUILD_HOST_static is not set will cause checkbuilds to fail,
+    // so skip this module on checkbuild.
+    unchecked_module: true,
 }

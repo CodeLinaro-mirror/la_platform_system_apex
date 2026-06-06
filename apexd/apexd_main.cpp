@@ -30,6 +30,7 @@
 #include "apexd_image_manager.h"
 #include "apexd_lifecycle.h"
 #include "apexd_metrics_stats.h"
+#include "apexd_mount.h"
 #include "apexservice.h"
 #include "com_android_apex_flags.h"
 
@@ -63,7 +64,7 @@ int HandleSubcommand(int argc, char** argv) {
     // can be taken if it's not.
     android::base::Result<android::apex::VoldCheckpointInterface>
         vold_service_st = android::apex::VoldCheckpointInterface::Create();
-    if (!vold_service_st.ok()) {
+    if (!vold_service_st.has_value()) {
       LOG(ERROR) << "Could not retrieve vold service: "
                  << vold_service_st.error();
     } else {
@@ -140,21 +141,25 @@ int main(int argc, char** argv) {
 
   auto config = android::apex::kDefaultConfig;
   if constexpr (flags::mount_before_data()) {
-    if (android::base::GetIntProperty("ro.init.mnt_ns.count", 2) == 1) {
-      config.mount_before_data = true;
+    // Pinned APEX requires FIEMAP support.
+    if (android::base::GetBoolProperty("apexd.config.use_fiemap", true)) {
+      config.uses_pinned_apex = true;
+      // We can mount APEXes in a single round only when the init process starts
+      // with a single mount namespace.
+      if (android::base::GetIntProperty("ro.init.mnt_ns.count", 2) == 1) {
+        config.mount_before_data = true;
+      }
     }
+  }
+  if constexpr (flags::erofs_file_backed_mount()) {
+    config.file_backed_mount = android::apex::GetFileBackedMountEnabled();
   }
   android::apex::SetConfig(config);
 
-  // Two flags are used here:
-  // * sysprop flag `apexd.config.brand_new_apex`: used to control the feature
-  //   usage in individual targets
-  // * AConfig flag `enable_brand_new_apex`: used to advance the feature to
-  //   different release stages, and applies to all targets.
-  if constexpr (flags::enable_brand_new_apex()) {
-    if (android::base::GetBoolProperty("apexd.config.brand_new_apex", false)) {
-      android::apex::ApexFileRepository::EnableBrandNewApex();
-    }
+  // The sysprop flag `apexd.config.brand_new_apex` is used to control the
+  // feature usage in individual targets.
+  if (android::base::GetBoolProperty("apexd.config.brand_new_apex", false)) {
+    android::apex::ApexFileRepository::EnableBrandNewApex();
   }
 
   android::apex::ApexdLifecycle& lifecycle =
@@ -176,7 +181,7 @@ int main(int argc, char** argv) {
   android::base::Result<android::apex::VoldCheckpointInterface>
       vold_service_st = android::apex::VoldCheckpointInterface::Create();
   android::apex::VoldCheckpointInterface* vold_service = nullptr;
-  if (!vold_service_st.ok()) {
+  if (!vold_service_st.has_value()) {
     LOG(ERROR) << "Could not retrieve vold service: "
                << vold_service_st.error();
   } else {
