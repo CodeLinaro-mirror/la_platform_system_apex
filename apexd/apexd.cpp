@@ -3782,6 +3782,11 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
                    << new_apex.error();
   }
 
+  if (auto verify_result = VerifyPackageBoot(*new_apex); !verify_result.has_value()) {
+    return Error() << "Failed to verify installed apex: " << target_file << ": "
+                   << verify_result.error();
+  }
+
   // 5. And activate new one.
   LOG(INFO) << "Activating the new APEX " << apex_name << " from "
             << new_apex->GetPath();
