@@ -90,7 +90,7 @@ ${ANDROID_HOST_OUT}/bin/apexer --verbose --manifest ${manifest_file} \
 
 ${ANDROID_HOST_OUT}/bin/signapk \
   -J-Djava.library.path=${ANDROID_HOST_OUT}/lib64 \
-  --disable-v1 -a 4096 --align-file-size \
+  --disable-v1 --align-file-size \
   ${ANDROID_BUILD_TOP}/build/make/target/product/security/testkey.x509.pem \
   ${ANDROID_BUILD_TOP}/build/make/target/product/security/testkey.pk8 \
   ${output_file}.unsigned \

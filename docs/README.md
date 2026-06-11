@@ -41,8 +41,9 @@ This is the format of an APEX file.
 
 **Figure 1.** APEX file format
 
-At the top level, an APEX file is a zip file in which files are stored
-uncompressed and located at 4&nbsp;KB boundaries.
+At the top level, an APEX file is a zip file. The `apex_payload.img` file is stored
+uncompressed and must be located at a 16&nbsp;KB boundary. Other files may be compressed or
+uncompressed, and are aligned to 4-byte boundaries by default.
 
 The four files in an APEX file are:
 
