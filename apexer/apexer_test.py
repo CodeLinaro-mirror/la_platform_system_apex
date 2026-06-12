@@ -343,7 +343,7 @@ class ApexerRebuildTest(unittest.TestCase):
             java_toolchain,
             "-Djava.library.path=" + java_dep_lib,
             "-jar", self.host_tools['signapk.jar'],
-            "-a", "4096", "--align-file-size",
+            "--align-file-size",
             "--disable-v1",
             self._extract_resource(TEST_X509_KEY),
             self._extract_resource(TEST_PK8_KEY),
