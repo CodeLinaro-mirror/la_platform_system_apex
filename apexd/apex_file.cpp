@@ -31,6 +31,9 @@
 #include <filesystem>
 #include <fstream>
 #include <span>
+#include <sstream>
+#include <iomanip>
+#include <openssl/sha.h>
 
 #include "apex_constants.h"
 #include "apexd_utils.h"
@@ -66,13 +69,33 @@ Result<std::string> RetrieveFsType(borrowed_fd fd, uint32_t image_offset) {
   for (const auto& fs : kFsType) {
     char buf[fs.len];
     if (!ReadFullyAtOffset(fd, buf, fs.len, image_offset + fs.offset)) {
-      return ErrnoError() << "Couldn't read filesystem magic";
+      return ErrnoError() << "Couldn't read filesystem magic at offset "
+                          << (image_offset + fs.offset);
     }
     if (memcmp(buf, fs.magic, fs.len) == 0) {
       return std::string(fs.type);
     }
   }
-  return Error() << "Couldn't find filesystem magic";
+
+  // Read magic areas to log what was actually there
+  char buf_1024[4] = {0};
+  char buf_1080[2] = {0};
+  std::string hex_1024 = "read_failed";
+  std::string hex_1080 = "read_failed";
+
+  if (ReadFullyAtOffset(fd, buf_1024, 4, image_offset + 1024)) {
+    hex_1024 = BytesToHex(reinterpret_cast<const uint8_t*>(buf_1024), 4);
+  }
+  if (ReadFullyAtOffset(fd, buf_1080, 2, image_offset + 1080)) {
+    hex_1080 = BytesToHex(reinterpret_cast<const uint8_t*>(buf_1080), 2);
+  }
+
+  return Error() << "Couldn't find filesystem magic. "
+                 << "Read bytes at 1024: " << hex_1024
+                 << " (expected f2fs: 1020f5f2, erofs: e2e1f5e0). "
+                 << "Read bytes at 1080: " << hex_1080
+                 << " (expected ext4: 53ef). "
+                 << "Image offset: " << image_offset;
 }
 
 }  // namespace
@@ -87,8 +110,7 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
 
   unique_fd fd(open(path.c_str(), O_RDONLY | O_BINARY | O_CLOEXEC));
   if (fd < 0) {
-    return ErrnoError() << "Failed to open package " << path << ": "
-                        << "I/O error";
+    return ErrnoError() << "Failed to open package " << path;
   }
 
   ZipArchiveHandle handle;
@@ -97,7 +119,7 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
   int ret = OpenArchiveFd(fd.get(), path.c_str(), &handle,
                           /*assume_ownership=*/false);
   if (ret < 0) {
-    return Error() << "Failed to open package " << path << ": "
+    return Error() << "Failed to open zip archive " << path << ": "
                    << ErrorCodeString(ret);
   }
 
@@ -112,8 +134,8 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
     ret = FindEntry(handle, kImageFilename, &entry);
     if (ret < 0) {
       return Error() << "Could not find entry \"" << kImageFilename
-                     << "\" or \"" << kCompressedApexFilename
-                     << "\" in package " << path << ": "
+                     << "\" (uncompressed payload) or \"" << kCompressedApexFilename
+                     << "\" (compressed payload) in package " << path << ": "
                      << ErrorCodeString(ret);
     }
     image_offset = entry.offset;
@@ -122,15 +144,18 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
     auto fs_type_result = RetrieveFsType(fd, image_offset.value());
     if (!fs_type_result.has_value()) {
       return Error() << "Failed to retrieve filesystem type for " << path
-                     << ": " << fs_type_result.error();
+                     << " (payload_size: " << entry.uncompressed_length
+                     << "): " << fs_type_result.error();
     }
     fs_type = std::move(*fs_type_result);
   }
 
   ret = FindEntry(handle, kManifestFilenamePb, &entry);
   if (ret < 0) {
-    return Error() << "Could not find entry \"" << kManifestFilenamePb
-                   << "\" in package " << path << ": " << ErrorCodeString(ret);
+    return Error() << "Could not find manifest entry \"" << kManifestFilenamePb
+                   << "\" in package " << path
+                   << " (is_compressed: " << (is_compressed ? "true" : "false")
+                   << "): " << ErrorCodeString(ret);
   }
 
   uint32_t length = entry.uncompressed_length;
@@ -157,7 +182,8 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
 
   Result<ApexManifest> manifest = ParseManifest(manifest_content);
   if (!manifest.has_value()) {
-    return manifest.error();
+    return Error() << "Failed to parse manifest from package " << path << ": "
+                   << manifest.error();
   }
 
   // b/179211712 the stored path should be the realpath, otherwise the path we
@@ -201,23 +227,30 @@ Result<std::unique_ptr<AvbFooter>> GetAvbFooter(const ApexFile& apex,
 
   // The AVB footer is located in the last part of the image
   if (!apex.GetImageOffset() || !apex.GetImageSize()) {
-    return Error() << "Cannot check avb footer without image offset and size";
+    return Error() << "Cannot check avb footer without image offset and size for "
+                   << apex.GetPath();
   }
   off_t offset = apex.GetImageSize().value() + apex.GetImageOffset().value() -
                  AVB_FOOTER_SIZE;
   int ret = lseek(fd, offset, SEEK_SET);
   if (ret == -1) {
-    return ErrnoError() << "Couldn't seek to AVB footer";
+    return ErrnoError() << "Couldn't seek to AVB footer for " << apex.GetPath()
+                        << " (apex_name: " << apex.GetManifest().name()
+                        << ", offset: " << offset << ")";
   }
 
   ret = read(fd, footer_data.data(), AVB_FOOTER_SIZE);
   if (ret != AVB_FOOTER_SIZE) {
-    return ErrnoError() << "Couldn't read AVB footer";
+    return ErrnoError() << "Couldn't read AVB footer for " << apex.GetPath()
+                        << " (apex_name: " << apex.GetManifest().name()
+                        << ", offset: " << offset << ", read_bytes: " << ret
+                        << ", expected_bytes: " << AVB_FOOTER_SIZE << ")";
   }
 
   if (!avb_footer_validate_and_byteswap((const AvbFooter*)footer_data.data(),
                                         footer.get())) {
-    return Error() << "AVB footer verification failed.";
+    return Error() << "AVB footer verification failed for " << apex.GetPath()
+                   << " (apex_name: " << apex.GetManifest().name() << ")";
   }
 
   LOG(VERBOSE) << "AVB footer verification successful.";
@@ -265,18 +298,27 @@ Result<std::unique_ptr<uint8_t[]>> VerifyVbMeta(const ApexFile& apex,
                                                 const AvbFooter& footer,
                                                 const std::string& public_key) {
   if (footer.vbmeta_size > kVbMetaMaxSize) {
-    return Error() << "VbMeta size in footer exceeds kVbMetaMaxSize.";
+    return Error() << "VbMeta size in footer exceeds kVbMetaMaxSize for "
+                   << apex.GetPath() << " (apex_name: "
+                   << apex.GetManifest().name() << ", size: "
+                   << footer.vbmeta_size << ", max_size: " << kVbMetaMaxSize
+                   << ")";
   }
 
   if (!apex.GetImageOffset()) {
-    return Error() << "Cannot check VbMeta size without image offset";
+    return Error() << "Cannot check VbMeta size without image offset for "
+                   << apex.GetPath() << " (apex_name: "
+                   << apex.GetManifest().name() << ")";
   }
 
   off_t offset = apex.GetImageOffset().value() + footer.vbmeta_offset;
   std::unique_ptr<uint8_t[]> vbmeta_buf(new uint8_t[footer.vbmeta_size]);
 
   if (!ReadFullyAtOffset(fd, vbmeta_buf.get(), footer.vbmeta_size, offset)) {
-    return ErrnoError() << "Couldn't read AVB meta-data";
+    return ErrnoError() << "Couldn't read AVB meta-data for " << apex.GetPath()
+                        << " (apex_name: " << apex.GetManifest().name()
+                        << ", offset: " << offset << ", size: "
+                        << footer.vbmeta_size << ")";
   }
 
   Result<std::span<const uint8_t>> st =
@@ -286,8 +328,21 @@ Result<std::unique_ptr<uint8_t[]>> VerifyVbMeta(const ApexFile& apex,
   }
 
   if (!CompareKeys(st->data(), st->size(), public_key)) {
-    return Error() << "Error verifying " << apex.GetPath() << " : "
-                   << "public key doesn't match the pre-installed one";
+    uint8_t bundled_sha[SHA256_DIGEST_LENGTH];
+    SHA256(st->data(), st->size(), bundled_sha);
+    std::string bundled_sha_hex = BytesToHex(bundled_sha, SHA256_DIGEST_LENGTH);
+
+    uint8_t preinstalled_sha[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const uint8_t*>(public_key.data()),
+           public_key.size(), preinstalled_sha);
+    std::string preinstalled_sha_hex =
+        BytesToHex(preinstalled_sha, SHA256_DIGEST_LENGTH);
+
+    return Error() << "Error verifying " << apex.GetPath() << " (apex_name: "
+                   << apex.GetManifest().name() << "): "
+                   << "public key doesn't match the pre-installed one. "
+                   << "Bundled key SHA256: " << bundled_sha_hex << ", "
+                   << "Pre-installed key SHA256: " << preinstalled_sha_hex;
   }
 
   return vbmeta_buf;
@@ -369,13 +424,17 @@ Result<ApexVerityData> ApexFile::VerifyApexVerity(
   Result<const AvbHashtreeDescriptor*> descriptor =
       FindDescriptor(vbmeta_data->get(), (*footer)->vbmeta_size);
   if (!descriptor.has_value()) {
-    return descriptor.error();
+    return Error() << "Failed to find descriptor for " << GetPath()
+                   << " (apex_name: " << GetManifest().name() << "): "
+                   << descriptor.error().message();
   }
 
   Result<std::unique_ptr<AvbHashtreeDescriptor>> verified_descriptor =
       VerifyDescriptor(*descriptor);
   if (!verified_descriptor.has_value()) {
-    return verified_descriptor.error();
+    return Error() << "Failed to verify descriptor for " << GetPath()
+                   << " (apex_name: " << GetManifest().name() << "): "
+                   << verified_descriptor.error().message();
   }
   verity_data.desc = std::move(*verified_descriptor);
 

@@ -449,19 +449,25 @@ static Result<LoopbackDeviceUniqueFd> ConfigureLoopDevice(
     }
 
     if (ioctl(device_fd, LOOP_CONFIGURE, &config) == -1) {
-      return ErrnoError() << "Failed to LOOP_CONFIGURE";
+      return ErrnoError() << "Failed to LOOP_CONFIGURE " << inner.name
+                          << " (offset: " << image_offset
+                          << ", size: " << image_size
+                          << ", flags: " << li.lo_flags << ")";
     }
 
     return inner.ToOwned();
   } else {
     if (ioctl(device_fd, LOOP_SET_FD, target_fd.get()) == -1) {
-      return ErrnoError() << "Failed to LOOP_SET_FD";
+      return ErrnoError() << "Failed to LOOP_SET_FD " << inner.name;
     }
     // Now, we have a fully-owned loop device.
     LoopbackDeviceUniqueFd loop_device = inner.ToOwned();
 
     if (ioctl(device_fd, LOOP_SET_STATUS64, &li) == -1) {
-      return ErrnoError() << "Failed to LOOP_SET_STATUS64";
+      return ErrnoError() << "Failed to LOOP_SET_STATUS64 " << inner.name
+                          << " (offset: " << image_offset
+                          << ", size: " << image_size
+                          << ", flags: " << li.lo_flags << ")";
     }
 
     if (ioctl(device_fd, BLKFLSBUF, 0) == -1) {
@@ -483,7 +489,7 @@ static Result<LoopbackDeviceUniqueFd> ConfigureLoopDevice(
       // To work around this, explicitly flush the block device, which will
       // flush the buffer cache and make sure we actually read the data at the
       // correct offset.
-      return ErrnoError() << "Failed to flush buffers on the loop device";
+      return ErrnoError() << "Failed to flush buffers on loop device " << inner.name;
     }
 
     // Direct-IO requires the loop device to have the same block size as the
@@ -547,7 +553,10 @@ static Result<EmptyLoopDevice> WaitForLoopDevice(int num) {
     }
   }
 
-  return Error() << "Failed to open loop device " << num;
+  bool boot_completed = GetBoolProperty("sys.boot_completed", false);
+  return Error() << "Failed to open loop device " << num
+                 << " (ro.cold_boot_done: " << (cold_boot_done ? "true" : "false")
+                 << ", sys.boot_completed: " << (boot_completed ? "true" : "false") << ")";
 }
 
 static Result<LoopbackDeviceUniqueFd> CreateLoopDevice(borrowed_fd target_fd,
@@ -645,7 +654,8 @@ Result<LoopbackDeviceUniqueFd> CreateAndConfigureLoopDevice(
       break;
     }
     if (timer.duration() >= 1s) {
-      return loop_device.error();
+      return Error() << "Failed to configure loop device for " << target
+                     << ": " << loop_device.error();
     }
     LOG(WARNING) << "Failed to create a new loop device. Retrying...: "
                  << loop_device.error();
@@ -656,26 +666,33 @@ Result<LoopbackDeviceUniqueFd> CreateAndConfigureLoopDevice(
 
   Result<void> sched_status = ConfigureScheduler(loop_device->name);
   if (!sched_status.has_value()) {
-    LOG(WARNING) << "Configuring I/O scheduler failed: "
-                 << sched_status.error();
+    LOG(WARNING) << "Configuring I/O scheduler failed for " << target
+                 << ": " << sched_status.error();
   }
 
   Result<void> qd_status = ConfigureQueueDepth(loop_device->name, target);
   if (!qd_status.has_value()) {
-    LOG(WARNING) << qd_status.error();
+    LOG(WARNING) << "Configuring queue depth failed for " << target
+                 << ": " << qd_status.error();
   }
 
-  if constexpr (flags::mount_before_data()) {
-    auto result = ConfigureReadAheadIoctl(loop_device->device_fd);
-    if (!result.has_value() && result.error().code() == EACCES) {
-      LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
-                      "back to sysfs";
-      OR_RETURN(ConfigureReadAheadSysfs(loop_device->name));
+  auto run_ra = [&]() -> Result<void> {
+    if constexpr (flags::mount_before_data()) {
+      auto result = ConfigureReadAheadIoctl(loop_device->device_fd);
+      if (!result.has_value() && result.error().code() == EACCES) {
+        LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
+                        "back to sysfs";
+        return ConfigureReadAheadSysfs(loop_device->name);
+      }
+      return result;
     } else {
-      OR_RETURN(std::move(result));
+      return ConfigureReadAheadSysfs(loop_device->name);
     }
-  } else {
-    OR_RETURN(ConfigureReadAheadSysfs(loop_device->name));
+  };
+  auto ra_status = run_ra();
+  if (!ra_status.has_value()) {
+    return Error() << "Failed to configure read-ahead for " << target
+                   << ": " << ra_status.error();
   }
 
   return loop_device;

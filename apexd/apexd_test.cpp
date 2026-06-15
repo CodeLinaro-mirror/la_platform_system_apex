@@ -412,7 +412,11 @@ TEST_F(ApexdUnitTest, VerifyVerityRootDigest) {
       ApexFile::Open(GetTestFile("apex.apexd_test_corrupt_apex.apex"));
   ASSERT_THAT(apex_bad, Ok());
   ASSERT_THAT(VerifyVerityRootDigest(*apex_bad),
-              HasError(WithMessage(HasSubstr("root digest mismatch"))));
+              HasError(WithMessage(HasSubstr("Root digest mismatch"))));
+  ASSERT_THAT(VerifyVerityRootDigest(*apex_bad),
+              HasError(WithMessage(HasSubstr("Expected (golden):"))));
+  ASSERT_THAT(VerifyVerityRootDigest(*apex_bad),
+              HasError(WithMessage(HasSubstr("Actual (calculated):"))));
 }
 
 TEST_F(ApexdUnitTest, ProcessCompressedApex) {
@@ -470,7 +474,7 @@ TEST_F(ApexdUnitTest, ValidateDecompressedApex) {
   result = ValidateDecompressedApex(
       std::cref(*capex), std::cref(*decompressed_v1_different_digest));
   ASSERT_THAT(result, HasError(WithMessage(HasSubstr(
-                          "does not match with expected root digest"))));
+                          "does not match expected root digest"))));
 
   // Validation checks key
   auto capex_different_key = ApexFile::Open(
