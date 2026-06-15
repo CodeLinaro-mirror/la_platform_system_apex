@@ -111,9 +111,9 @@ bool GetFileBackedMountEnabled() {
   uint32_t mount_flags = MS_NOATIME | MS_NODEV | MS_DIRSYNC | MS_RDONLY;
   if (mount(kTestMountImage, kApexTestMountFolder, "erofs", mount_flags,
             "fsoffset=0")) {
+    PLOG(INFO) << "File-backed mount is disabled due to test mount failure (mount) for "
+               << kTestMountImage << " on " << kApexTestMountFolder;
     android::base::SetProperty(kFileBackedMountRuntimeProp, "false");
-    PLOG(INFO)
-        << "File-backed mount is disabled due to test mount failure (mount)";
     return false;
   }
 
