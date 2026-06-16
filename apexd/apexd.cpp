@@ -35,6 +35,7 @@
 #include <fcntl.h>
 #include <google/protobuf/util/message_differencer.h>
 #include <libavb/libavb.h>
+#include <openssl/sha.h>
 #include <libdm/dm.h>
 #include <libdm/dm_table.h>
 #include <libdm/dm_target.h>
@@ -226,6 +227,15 @@ std::unique_ptr<DmTable> CreateVerityTable(const ApexVerityData& verity_data,
   const uint32_t num_data_blocks = desc->image_size / desc->data_block_size;
   const uint32_t hash_start_block = desc->tree_offset / desc->hash_block_size;
 
+  LOG(VERBOSE) << "Creating dm-verity table: "
+               << "block_device=" << block_device
+               << " hash_device=" << hash_device
+               << " root_digest=" << verity_data.root_digest
+               << " salt=" << verity_data.salt
+               << " hash_algorithm=" << verity_data.hash_algorithm
+               << " mode="
+               << (restart_on_corruption ? "restart_on_corruption" : "default");
+
   auto target = std::make_unique<DmTargetVerity>(
       start, length, desc->dm_verity_version, block_device, hash_device,
       desc->data_block_size, desc->hash_block_size, num_data_blocks,
@@ -333,9 +343,13 @@ Result<void> VerifyMountedImage(const ApexFile& apex,
   if (!verified_manifest.has_value()) {
     return verified_manifest.error();
   }
-  if (!MessageDifferencer::Equals(*verified_manifest, apex.GetManifest())) {
-    return Errorf(
-        "Manifest inside filesystem does not match manifest outside it");
+  MessageDifferencer differ;
+  std::string diff_report;
+  differ.ReportDifferencesToString(&diff_report);
+  if (!differ.Compare(*verified_manifest, apex.GetManifest())) {
+    return Error() << "Manifest inside filesystem does not match manifest outside it for "
+                   << apex.GetPath() << " (apex_name: " << apex.GetManifest().name() << "). "
+                   << "Differences:\n" << diff_report;
   }
   if (shim::IsShimApex(apex)) {
     return shim::ValidateShimApex(mount_point, apex);
@@ -492,7 +506,9 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
     return exists.error();
   }
   if (!*exists && mkdir(mount_point.c_str(), kMkdirMode) != 0) {
-    return ErrnoError() << "Could not create mount point " << mount_point;
+    return ErrnoError() << "Could not create mount point " << mount_point
+                        << " for " << apex.GetPath()
+                        << " (apex_name: " << apex.GetManifest().name() << ")";
   }
   auto deleter = [&mount_point]() {
     if (rmdir(mount_point.c_str()) != 0) {
@@ -501,7 +517,8 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
   };
   auto scope_guard = android::base::make_scope_guard(deleter);
   if (!IsEmptyDirectory(mount_point)) {
-    return Error() << mount_point << " is not empty";
+    return Error() << mount_point << " is not empty for " << apex.GetPath()
+                   << " (apex_name: " << apex.GetManifest().name() << ")";
   }
 
   auto& instance = ApexFileRepository::GetInstance();
@@ -606,7 +623,13 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
 
   if (mount(mount_device.c_str(), mount_point.c_str(), fs_type.c_str(),
             mount_flags, mount_options.c_str()) != 0) {
-    return ErrnoError() << "Mounting failed for package " << full_path;
+    return ErrnoError() << "Mounting failed for package " << full_path
+                        << " (apex_name: " << apex.GetManifest().name() << "). "
+                        << "mount_device: " << mount_device << ", "
+                        << "mount_point: " << mount_point << ", "
+                        << "fs_type: " << fs_type << ", "
+                        << "mount_flags: " << mount_flags << ", "
+                        << "mount_options: " << mount_options;
   }
 
   // Step 5. After mounting, verify the mounted image
@@ -883,9 +906,15 @@ Result<void> VerifyNoOverlapInSessions(std::span<const ApexFile> apex_files,
       for (const auto& apex : apex_files) {
         if (std::ranges::contains(session.GetApexNames(),
                                   apex.GetManifest().name())) {
+          auto apex_names = session.GetApexNames();
+          std::vector<std::string> conflicting_packages(
+              apex_names.begin(), apex_names.end());
           return Error() << "APEX " << apex.GetManifest().name()
-                         << " is already staged by session " << session.GetId()
-                         << ".";
+                         << " is already staged by another active session. "
+                         << "Conflicting session ID: " << session.GetId()
+                         << " (state: STAGED). "
+                         << "Conflicting session contains packages: ["
+                         << Join(conflicting_packages, ", ") << "]";
         }
       }
     }
@@ -1279,7 +1308,9 @@ Result<void> ActivatePackageImpl(const ApexFile& apex_file, int32_t loop_id,
       });
   if (!st.has_value()) {
     return Error() << "Failed to update package " << manifest.name()
-                   << " to version " << manifest.version() << " : "
+                   << " to version " << manifest.version() << ": "
+                   << "Could not bind-mount " << mount_point << " to "
+                   << apexd_private::GetActiveMountPoint(manifest) << ": "
                    << st.error();
   }
 
@@ -1707,16 +1738,25 @@ Result<void> SnapshotDataDirectory(const std::string& base_dir,
       StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
                    rollback_id, pre_restore ? kPreRestoreSuffix : "");
   const Result<void> result = CreateDirIfNeeded(rollback_path, 0700);
+
   if (!result.has_value()) {
-    return Error() << "Failed to create snapshot directory for rollback "
-                   << rollback_id << " : " << result.error();
+    return Error() << "Failed to create snapshot directory " << rollback_path
+                   << " for rollback " << rollback_id
+                   << " (apex_name: " << apex_name << "): " << result.error();
   }
   auto from_path = StringPrintf("%s/%s/%s", base_dir.c_str(), kApexDataSubDir,
                                 apex_name.c_str());
   auto to_path =
       StringPrintf("%s/%s", rollback_path.c_str(), apex_name.c_str());
 
-  return ReplaceFiles(from_path, to_path);
+  Result<void> replace_result = ReplaceFiles(from_path, to_path);
+  if (!replace_result.has_value()) {
+    return Error() << "Failed to snapshot data from " << from_path << " to "
+                   << to_path << " for rollback " << rollback_id
+                   << " (apex_name: " << apex_name
+                   << "): " << replace_result.error();
+  }
+  return {};
 }
 
 /**
@@ -1733,17 +1773,24 @@ Result<void> RestoreDataDirectory(const std::string& base_dir,
       pre_restore ? kPreRestoreSuffix : "", apex_name.c_str());
   auto to_path = StringPrintf("%s/%s/%s", base_dir.c_str(), kApexDataSubDir,
                               apex_name.c_str());
+
   Result<void> result = ReplaceFiles(from_path, to_path);
   if (!result.has_value()) {
-    return result;
+    return Error() << "Failed to restore data from " << from_path << " to "
+                   << to_path << " for rollback " << rollback_id
+                   << " (apex_name: " << apex_name << "): " << result.error();
   }
   result = RestoreconPath(to_path);
   if (!result.has_value()) {
-    return result;
+    return Error() << "Failed to restorecon " << to_path << " for rollback "
+                   << rollback_id << " (apex_name: " << apex_name
+                   << "): " << result.error();
   }
   result = DeleteDir(from_path);
   if (!result.has_value()) {
-    LOG(ERROR) << "Failed to delete the snapshot: " << result.error();
+    LOG(ERROR) << "Failed to delete snapshot " << from_path << " for rollback "
+               << rollback_id << " (apex_name: " << apex_name
+               << "): " << result.error();
   }
   return {};
 }
@@ -2277,6 +2324,25 @@ Result<void> RevertActiveSessions(const std::string& crashing_native_process,
     return Error() << "Revert requested, when there are no active sessions.";
   }
 
+  std::vector<std::string> reverting_packages;
+  std::vector<int> rollback_ids;
+  for (const auto& session : active_sessions) {
+    for (const auto& name : session.GetApexNames()) {
+      reverting_packages.push_back(name);
+    }
+    if (session.IsRollback()) {
+      rollback_ids.push_back(session.GetRollbackId());
+    }
+  }
+  LOG(INFO) << "Reverting active sessions. "
+            << "Crashing process: '" << crashing_native_process << "', "
+            << "Error message: '" << error_message << "', "
+            << "Reverting packages: [" << Join(reverting_packages, ", ") << "], "
+            << "Rollback IDs: [" << Join(rollback_ids, ", ") << "], "
+            << "supports_fs_checkpoint=" << (gSupportsFsCheckpoints ? "true" : "false") << ", "
+            << "in_fs_checkpoint_mode=" << (gInFsCheckpointMode ? "true" : "false") << ", "
+            << "uses_pinned_apex=" << (UsesPinnedApex() ? "true" : "false");
+
   // Before proceeding the actual revert, let's mark active sessions as
   // REVERT_IN_PROGRESS so that even if the revert fails we can resume revert
   // on next reboot and avoid reapplying the active sessions.
@@ -2743,24 +2809,44 @@ Result<void> ValidateDecompressedApex(const ApexFile& capex,
                                       const ApexFile& apex) {
   // Decompressed APEX must have same public key as CAPEX
   if (capex.GetBundledPublicKey() != apex.GetBundledPublicKey()) {
+    uint8_t capex_sha[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const uint8_t*>(capex.GetBundledPublicKey().data()), capex.GetBundledPublicKey().size(), capex_sha);
+    std::string capex_sha_hex = BytesToHex(capex_sha, SHA256_DIGEST_LENGTH);
+
+    uint8_t apex_sha[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const uint8_t*>(apex.GetBundledPublicKey().data()), apex.GetBundledPublicKey().size(), apex_sha);
+    std::string apex_sha_hex = BytesToHex(apex_sha, SHA256_DIGEST_LENGTH);
+
     return Error()
            << "Public key of compressed APEX is different than original "
-           << "APEX for " << apex.GetPath();
+           << "APEX for " << apex.GetPath() << " (apex_name: " << apex.GetManifest().name() << "). "
+           << "CAPEX public key SHA256: " << capex_sha_hex << ", "
+           << "Decompressed APEX public key SHA256: " << apex_sha_hex;
   }
   // Decompressed APEX must have same version as CAPEX
   if (capex.GetManifest().version() != apex.GetManifest().version()) {
     return Error()
            << "Compressed APEX has different version than decompressed APEX "
-           << apex.GetPath();
+           << apex.GetPath() << " (apex_name: " << apex.GetManifest().name() << "). "
+           << "Expected version: " << capex.GetManifest().version() << ", "
+           << "Actual version: " << apex.GetManifest().version();
   }
   // Decompressed APEX must have same root digest as what is stored in CAPEX
   auto apex_verity = apex.VerifyApexVerity(apex.GetBundledPublicKey());
-  if (!apex_verity.has_value() ||
-      capex.GetManifest().capexmetadata().originalapexdigest() !=
-          apex_verity->root_digest) {
+  if (!apex_verity.has_value()) {
+    return Error() << "Failed to verify verity for decompressed APEX "
+                   << apex.GetPath() << " (apex_name: " << apex.GetManifest().name()
+                   << "): " << apex_verity.error();
+  }
+  if (capex.GetManifest().capexmetadata().originalapexdigest() !=
+      apex_verity->root_digest) {
     return Error() << "Root digest of " << apex.GetPath()
-                   << " does not match with" << " expected root digest in "
-                   << capex.GetPath();
+                   << " (apex_name: " << apex.GetManifest().name()
+                   << ") does not match expected root digest. "
+                   << "Expected (stored in CAPEX): "
+                   << capex.GetManifest().capexmetadata().originalapexdigest() << ", "
+                   << "Actual (calculated from decompressed): "
+                   << apex_verity->root_digest;
   }
   return {};
 }
