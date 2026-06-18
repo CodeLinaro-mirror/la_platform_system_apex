@@ -387,7 +387,7 @@ android_app_certificate {
 genrule {
     name: "com.android.apex.rotation.key.bob.pem",
     out: ["bob.pem"],
-    cmd: "openssl req -x509 -newkey rsa:4096 -nodes -days 999999 -subj '/DN=/EMAILADDRESS=android@android.com/CN=Android/OU=Android/O=Android/L=Mountain View/ST=California/C=US' -keyout $(out)",
+    cmd: "openssl req -config /dev/null -x509 -newkey rsa:4096 -nodes -days 999999 -subj '/DN=/EMAILADDRESS=android@android.com/CN=Android/OU=Android/O=Android/L=Mountain View/ST=California/C=US' -keyout $(out)",
 }
 
 // Converts bob's private key to pk8 format
@@ -403,7 +403,7 @@ genrule {
     name: "com.android.apex.rotation.key.bob.x509.pem",
     srcs: [":com.android.apex.rotation.key.bob.pem"],
     out: ["bob.x509.pem"],
-    cmd: "openssl req -x509 -key $(in) -newkey rsa:4096 -nodes -days 999999 -subj '/DN=/EMAILADDRESS=android@android.com/CN=Android/OU=Android/O=Android/L=Mountain View/ST=California/C=US' -out $(out)",
+    cmd: "openssl req -config /dev/null  -x509 -key $(in) -newkey rsa:4096 -nodes -days 999999 -subj '/DN=/EMAILADDRESS=android@android.com/CN=Android/OU=Android/O=Android/L=Mountain View/ST=California/C=US' -out $(out)",
 }
 
 // Create lineage file for rotating alice to bob
