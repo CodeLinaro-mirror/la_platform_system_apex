@@ -216,12 +216,45 @@ Result<void> ApexStorageMetadata_Save(const ApexStorageMetadata& metadata,
   if (!metadata.SerializeToString(&content)) {
     return Error() << "Failed to serialize ApexStorageMetadata";
   }
-  if (!base::WriteStringToFile(content, temp_filename)) {
-    return ErrnoError() << "Failed to write " << temp_filename;
+
+  auto cleanup = base::make_scope_guard([&]() {
+    if (auto rc = unlink(temp_filename.c_str()); rc == -1 && errno != ENOENT) {
+      PLOG(ERROR) << "Fail to delete " << temp_filename;
+    }
+  });
+  // 1. Write to a temp file
+  {
+    base::unique_fd fd(open(temp_filename.c_str(),
+                            O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
+    if (!fd.ok()) {
+      return ErrnoError() << "Failed to open " << temp_filename;
+    }
+    if (!base::WriteFully(fd, content.data(), content.size())) {
+      return ErrnoError() << "Failed to write to " << temp_filename;
+    }
+    // 2. Ensure that the data is flushed to the disk
+    if (fsync(fd.get()) != 0) {
+      return ErrnoError() << "Failed to fsync " << temp_filename;
+    }
   }
+
+  // 3. Atomic rename
   if (auto rc = rename(temp_filename.c_str(), filename.c_str()); rc == -1) {
     return ErrnoError() << "Failed to rename " << temp_filename << " to "
                         << filename;
+  }
+  cleanup.Disable();
+
+  // 4. Flush the rename (best effort. Kernel will do it eventually)
+  std::string dir_path = base::Dirname(filename);
+  base::unique_fd dir_fd(
+      open(dir_path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  if (dir_fd.ok()) {
+    if (fsync(dir_fd.get()) != 0) {
+      PLOG(WARNING) << "Failed to fsync directory: " << dir_path;
+    }
+  } else {
+    PLOG(WARNING) << "Failed to open directory for fsync: " << dir_path;
   }
   return {};
 }
