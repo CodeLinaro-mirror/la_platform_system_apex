@@ -70,26 +70,33 @@ struct TypeDependentFalse {
   enum { value = false };
 };
 
-Result<void> SendFile(borrowed_fd dest_fd, const std::string& src_path,
-                      size_t size) {
-  unique_fd src_fd(open(src_path.c_str(), O_RDONLY));
-  if (!src_fd.ok()) {
-    return Error() << "Failed to open " << src_path;
-  }
-  int rc = sendfile(dest_fd.get(), src_fd, nullptr, size);
-  if (rc == -1) {
-    return ErrnoError() << "Failed to sendfile from " << src_path;
-  }
-  return {};
-}
-
 Result<void> SendFile(const std::string& dest_path, const std::string& src_path,
                       size_t size) {
   unique_fd dest_fd(open(dest_path.c_str(), O_RDWR | O_CLOEXEC));
   if (!dest_fd.ok()) {
-    return Error() << "Failed to open " << dest_path;
+    return ErrnoError() << "Failed to open " << dest_path;
   }
-  return SendFile(dest_fd, src_path, size);
+  unique_fd src_fd(open(src_path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (!src_fd.ok()) {
+    return ErrnoError() << "Failed to open " << src_path;
+  }
+  // Loop: sendfile(2) may return fewer bytes than requested (a partial write)
+  size_t total_sent = 0;
+  while (total_sent < size) {
+    ssize_t sent = sendfile(dest_fd.get(), src_fd, nullptr, size - total_sent);
+    if (sent == -1) {
+      if (errno == EINTR) continue;
+      return ErrnoError() << "Failed to sendfile from " << src_path;
+    }
+    if (sent == 0) {
+      return Error() << "Unexpected EOF when reading " << src_path;
+    }
+    total_sent += sent;
+  }
+  if (fdatasync(dest_fd.get()) != 0) {
+    return ErrnoError() << "Failed to fdatasync " << dest_path;
+  }
+  return {};
 }
 
 std::string GetDevicePathForFile(SplitFiemap* file) {
