@@ -27,11 +27,8 @@
 
 #include "apexd.h"
 #include "apexd_utils.h"
-#include "com_android_apex_flags.h"
-
 static bool IsFileBackedMountSupported() {
-  return com::android::apex::flags::erofs_file_backed_mount() &&
-         getpagesize() == 4096 && android::apex::IsKernelAtLeast(6, 12);
+  return getpagesize() == 4096 && android::apex::IsKernelAtLeast(6, 12);
 }
 
 [[clang::no_destroy]] static const android::apex::ApexdConfig
