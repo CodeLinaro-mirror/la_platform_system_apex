@@ -151,9 +151,7 @@ int main(int argc, char** argv) {
       }
     }
   }
-  if constexpr (flags::erofs_file_backed_mount()) {
-    config.file_backed_mount = android::apex::GetFileBackedMountEnabled();
-  }
+  config.file_backed_mount = android::apex::GetFileBackedMountEnabled();
   android::apex::SetConfig(config);
 
   // The sysprop flag `apexd.config.brand_new_apex` is used to control the
