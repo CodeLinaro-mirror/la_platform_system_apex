@@ -417,7 +417,7 @@ Result<DmDevice> CreateDmLinearForBlockApex(const ApexFile& apex,
   Interval extent{*apex.GetImageOffset(), *apex.GetImageSize()};
   auto dev = OR_RETURN(CreateDmLinear(device_name + kDmLinearPayloadSuffix,
                                       apex.GetPath(), {extent},
-                                      /*read_only=*/false));
+                                      /*read_only=*/true));
   OR_RETURN(loop::ConfigureReadAhead(dev.GetDevPath()));
   return std::move(dev);
 }
