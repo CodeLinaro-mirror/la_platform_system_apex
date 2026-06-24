@@ -3892,9 +3892,19 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
   if (!ApexFileRepository::GetInstance().IsPreInstalledApex(*cur_apex)) {
     LOG(INFO) << "Deleting old apex from " << cur_apex->GetPath();
     if (auto image = GetImageManager()->FindPinnedApex(*cur_apex); image) {
-      if (auto st = GetImageManager()->UnmapAndDeleteImage(*image);
-          !st.has_value()) {
-        LOG(ERROR) << st.error();
+      // If the payload DM is still alive, don't delete the backing image
+      auto& dm = DeviceMapper::Instance();
+      auto payload_device_name = image.value() + kDmLinearPayloadSuffix;
+      if (auto info = dm.GetDetailedInfo(payload_device_name);
+          info.has_value()) {
+        LOG(ERROR) << "Can't delete old apex because its payload ("
+                   << payload_device_name << ", " << info->GetPath()
+                   << ") is still alive.";
+      } else {
+        if (auto st = GetImageManager()->UnmapAndDeleteImage(*image);
+            !st.has_value()) {
+          LOG(ERROR) << st.error();
+        }
       }
     } else {
       if (unlink(cur_mounted_data->full_path.c_str()) != 0) {
