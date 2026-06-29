@@ -1403,6 +1403,12 @@ Result<std::vector<ApexFile>> GetStagedApexFiles(
 
 Result<ClassPath> MountAndDeriveClassPath(
     const std::vector<ApexFile>& apex_files) {
+  // Since DeriveClassPath may exec the binary in the staged apex, be extra
+  // cautious! To avoid TOCTOU, let's verify the APEX files again before
+  // temp-mount.
+  for (const auto& apex_file : apex_files) {
+    OR_RETURN(VerifyPackageBoot(apex_file));
+  }
   // Calculate classpaths of temp mounted staged apexs
   return RunVerifyFnInsideTempMounts(apex_files, [](const auto& mount_points) {
     return ClassPath::DeriveClassPath(mount_points);
