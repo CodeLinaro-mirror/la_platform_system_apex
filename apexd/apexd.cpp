@@ -723,7 +723,15 @@ Result<void> Unmount(const MountedApexData& data, bool deferred) {
   // Unmount whatever is mounted.
   if (umount2(data.mount_point.c_str(), UMOUNT_NOFOLLOW) != 0 &&
       errno != EINVAL && errno != ENOENT) {
-    return ErrnoError() << "Failed to unmount directory " << data.mount_point;
+    auto err = errno;
+    // Invoke apexd-lsof for better debugging on "Device or resource busy"
+    if (err == EBUSY && base::GetBoolProperty("ro.debuggable", false)) {
+      LOG(WARNING) << data.mount_point << " is busy. See apexd-lsof logs.";
+      if (!SetProperty("apexd.debug.lsof", data.mount_point)) {
+        LOG(ERROR) << "Failed to invoke apexd-lsof";
+      }
+    }
+    return Error(err) << "Failed to unmount directory " << data.mount_point;
   }
 
   if (!deferred) {
