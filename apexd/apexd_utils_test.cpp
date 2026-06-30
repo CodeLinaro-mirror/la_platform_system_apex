@@ -29,6 +29,7 @@
 #include <new>
 #include <string>
 
+#include "apex_sha.h"
 #include "apexd.h"
 #include "apexd_test_utils.h"
 
@@ -288,6 +289,16 @@ TEST(ApexdTestUtilsTest, SetUpApexTestEnvironment) {
   auto apex_dir_content = ReadDir("/apex", [](auto _) { return true; });
   ASSERT_RESULT_OK(apex_dir_content);
   ASSERT_EQ(apex_dir_content->size(), original_dir_content->size());
+}
+
+TEST(ApexdShaTest, CalculateSha256NonExistentFile) {
+  auto result = CalculateSha256("/data/local/tmp/does/not/exist");
+  ASSERT_THAT(result, Not(Ok()));
+}
+
+TEST(ApexdShaTest, CalculateSha512NonExistentFile) {
+  auto result = CalculateSha512("/data/local/tmp/does/not/exist");
+  ASSERT_THAT(result, Not(Ok()));
 }
 
 }  // namespace
