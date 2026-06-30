@@ -633,6 +633,11 @@ BinderStatus ApexService::snapshotCeData(int user_id, int rollback_id,
     return check;
   }
 
+  if (auto st = ValidateApexName(apex_name); !st.has_value()) {
+    return BinderStatus::fromExceptionCode(BinderStatus::EX_ILLEGAL_ARGUMENT,
+                                           st.error().message().c_str());
+  }
+
   Result<void> res =
       ::android::apex::SnapshotCeData(user_id, rollback_id, apex_name);
   if (!res.has_value()) {
@@ -651,6 +656,11 @@ BinderStatus ApexService::restoreCeData(int user_id, int rollback_id,
   auto check = CheckCallerSystemOrRoot("restoreCeData");
   if (!check.isOk()) {
     return check;
+  }
+
+  if (auto st = ValidateApexName(apex_name); !st.has_value()) {
+    return BinderStatus::fromExceptionCode(BinderStatus::EX_ILLEGAL_ARGUMENT,
+                                           st.error().message().c_str());
   }
 
   Result<void> res =

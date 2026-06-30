@@ -518,6 +518,16 @@ TEST_F(ApexServiceTest, SessionParamDefaults) {
   ASSERT_EQ(0, session->GetRollbackId());
 }
 
+TEST_F(ApexServiceTest, SnapshotCeData_InvalidApexName) {
+  auto st = service_->snapshotCeData(0, 123456, "../invalid.apex.name/");
+  ASSERT_EQ(binder::Status::EX_ILLEGAL_ARGUMENT, st.exceptionCode());
+}
+
+TEST_F(ApexServiceTest, RestoreCeData_InvalidApexName) {
+  auto st = service_->restoreCeData(0, 123456, "../invalid.apex.name/");
+  ASSERT_EQ(binder::Status::EX_ILLEGAL_ARGUMENT, st.exceptionCode());
+}
+
 TEST_F(ApexServiceTest, SnapshotCeData) {
   CreateDir("/data/misc_ce/0/apexdata/apex.apexd_test");
   CreateFileWithExpectedProperties(
