@@ -4225,6 +4225,19 @@ TEST_F(ApexdUnitTest, MountAndDeriveClassPathJarsPresent) {
   ASSERT_THAT(class_path->HasClassPathJars(package_name), true);
 }
 
+TEST_F(ApexdUnitTest, MountAndDeriveClasspath_VerifyBeforeMount) {
+  ApexFileRepository::GetInstance().AddPreInstalledApex(
+      {{GetPartition(), GetBuiltInDir()}});
+
+  // Call MountAndDeriveClassPath with unknown APEX
+  auto apex_file = ApexFile::Open(GetTestFile("apex.apexd_test.apex"));
+  ASSERT_THAT(apex_file, Ok());
+  std::vector<ApexFile> apex_files;
+  apex_files.emplace_back(std::move(*apex_file));
+  ASSERT_THAT(MountAndDeriveClassPath(apex_files),
+              HasError(WithMessage(HasSubstr("No preinstalled apex found"))));
+}
+
 TEST_F(ApexdUnitTest, ProcessCompressedApexWrongSELinuxContext) {
   auto compressed_apex = ApexFile::Open(
       AddPreInstalledApex("com.android.apex.compressed.v1.capex"));

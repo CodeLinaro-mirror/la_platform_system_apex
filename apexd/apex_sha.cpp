@@ -35,17 +35,19 @@ Result<std::string> CalculateSha512(const std::string& path) {
   SHA512_CTX ctx;
   SHA512_Init(&ctx);
   std::ifstream apex(path, std::ios::binary);
-  if (apex.bad()) {
+  if (!apex) {
     return Error() << "Failed to open " << path;
   }
   char buf[kBufSize];
-  while (!apex.eof()) {
+  while (apex.good()) {
     apex.read(buf, kBufSize);
-    if (apex.bad()) {
-      return Error() << "Failed to read " << path;
+    std::streamsize bytes_read = apex.gcount();
+    if (bytes_read > 0) {
+      SHA512_Update(&ctx, buf, bytes_read);
     }
-    int bytes_read = apex.gcount();
-    SHA512_Update(&ctx, buf, bytes_read);
+  }
+  if (apex.fail() && !apex.eof()) {
+    return Error() << "Failed to read " << path;
   }
   uint8_t hash[SHA512_DIGEST_LENGTH];
   SHA512_Final(hash, &ctx);
@@ -62,17 +64,19 @@ Result<std::string> CalculateSha256(const std::string& path) {
   SHA256_CTX ctx;
   SHA256_Init(&ctx);
   std::ifstream apex(path, std::ios::binary);
-  if (apex.bad()) {
+  if (!apex) {
     return Error() << "Failed to open " << path;
   }
   char buf[kBufSize];
-  while (!apex.eof()) {
+  while (apex.good()) {
     apex.read(buf, kBufSize);
-    if (apex.bad()) {
-      return Error() << "Failed to read " << path;
+    std::streamsize bytes_read = apex.gcount();
+    if (bytes_read > 0) {
+      SHA256_Update(&ctx, buf, bytes_read);
     }
-    int bytes_read = apex.gcount();
-    SHA256_Update(&ctx, buf, bytes_read);
+  }
+  if (apex.fail() && !apex.eof()) {
+    return Error() << "Failed to read " << path;
   }
   uint8_t hash[SHA256_DIGEST_LENGTH];
   SHA256_Final(hash, &ctx);
