@@ -29,6 +29,7 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -185,6 +186,20 @@ TEST(Loop, NoSuchFile) {
     ASSERT_THAT(loop, Not(Ok()));
   }
   ASSERT_EQ(GetCapturedStderr(), "");
+}
+
+TEST(Loop, CreateAndConfigureLoopDevice_InvalidSize) {
+  auto apex = ApexFile::Open(GetTestFile("apex.apexd_test.apex"));
+  ASSERT_THAT(apex, Ok());
+
+  // Pass an invalid size to trigger a configuration failure.
+  // This will cause CreateLoopDevice to fail, and CreateAndConfigureLoopDevice
+  // will retry for 1 second before returning the error.
+  auto loop = loop::CreateAndConfigureLoopDevice(
+      apex->GetPath(), apex->GetImageOffset().value(),
+      std::numeric_limits<size_t>::max());
+
+  ASSERT_THAT(loop, Not(Ok()));
 }
 
 TEST(Loop, CreateAndConfigureLoopDevice_MultiThreaded) {
