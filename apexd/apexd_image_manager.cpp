@@ -553,6 +553,7 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
 
   // Now, okay to store incoming APEX files to the store.
 
+  auto& dm = DeviceMapper::Instance();
   std::vector<std::string> new_images;
   new_images.reserve(apex_files.size());
   for (const auto& apex_file : apex_files) {
@@ -577,6 +578,9 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
     auto dev =
         OR_RETURN(CreateDmLinear(image_name, metadata.data_bdev(), extents,
                                  /*read_only=*/false));
+    if (std::string ignore; !dm.WaitForDevice(image_name, 5s, &ignore)) {
+      return Error() << "Failed to wait for dm-linear device " << image_name;
+    }
     OR_RETURN(SendFile(dev.GetDevPath(), apex_path, file_size));
   }
 
