@@ -3854,6 +3854,16 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
         LOG(ERROR) << "Failed to unmap " << image << ": " << st.error();
       }
     }));
+    // MapImage() right after PinApexFiles() can reuse the same dev id for the
+    // underlying dm-linear device that's created and deleted in PinApexFiles().
+    // When "remove" uevent comes *after* MapImage(), ueventd can unlink() the
+    // device node for the new one. Hence, let's make sure that the new
+    // device is properly created. This waits for the device node for `image`
+    // to be created by ueventd.
+    if (std::string ignore;
+        !DeviceMapper::Instance().WaitForDevice(image, 5s, &ignore)) {
+      return Error() << "Failed to wait for mapped image " << image;
+    }
   } else {
     // Hard-link to final destination
     target_file = StringPrintf("%s/%s.apex", gConfig->active_apex_data_dir,

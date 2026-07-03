@@ -88,6 +88,26 @@ TEST(ApexImageManagerTest, PinAndMapPreservesMtime) {
   ASSERT_THAT(GetLastModifiedTime(*dev), HasValue(*mtime));
 }
 
+TEST(ApexImageManagerTest, Repeat_PinApexFiles) {
+  TemporaryDir metadata_dir;
+  TemporaryDir data_dir;
+  auto image_manager =
+      ApexImageManager::Create(metadata_dir.path, data_dir.path);
+
+  auto original = ApexFile::Open(GetTestFile("apex.apexd_test.apex"));
+  ASSERT_THAT(original, Ok());
+
+  for (int i = 0; i < 100; i++) {
+    SCOPED_TRACE(::testing::Message() << "Failure at iteration # " << i);
+
+    // For each APEX, dm-linear is created and deleted.
+    auto images = image_manager->PinApexFiles(Single(original.value()));
+    ASSERT_THAT(images, HasValue(SizeIs(1)));
+    auto image = images->at(0);
+    ASSERT_THAT(image_manager->DeleteImage(image), Ok());
+  }
+}
+
 TEST(ApexImageManagerTest, FindPinnedApex) {
   TemporaryDir metadata_dir;
   TemporaryDir data_dir;
