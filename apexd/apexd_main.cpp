@@ -32,9 +32,6 @@
 #include "apexd_metrics_stats.h"
 #include "apexd_mount.h"
 #include "apexservice.h"
-#include "com_android_apex_flags.h"
-
-namespace flags = com::android::apex::flags;
 
 namespace {
 
@@ -140,15 +137,13 @@ int main(int argc, char** argv) {
   InstallSigtermSignalHandler();
 
   auto config = android::apex::kDefaultConfig;
-  if constexpr (flags::mount_before_data()) {
-    // Pinned APEX requires FIEMAP support.
-    if (android::base::GetBoolProperty("apexd.config.use_fiemap", true)) {
-      config.uses_pinned_apex = true;
-      // We can mount APEXes in a single round only when the init process starts
-      // with a single mount namespace.
-      if (android::base::GetIntProperty("ro.init.mnt_ns.count", 2) == 1) {
-        config.mount_before_data = true;
-      }
+  // Pinned APEX requires FIEMAP support.
+  if (android::base::GetBoolProperty("apexd.config.use_fiemap", true)) {
+    config.uses_pinned_apex = true;
+    // We can mount APEXes in a single round only when the init process starts
+    // with a single mount namespace.
+    if (android::base::GetIntProperty("ro.init.mnt_ns.count", 2) == 1) {
+      config.mount_before_data = true;
     }
   }
   config.file_backed_mount = android::apex::GetFileBackedMountEnabled();
