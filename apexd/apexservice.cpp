@@ -277,6 +277,11 @@ BinderStatus ApexService::markBootCompleted() {
 BinderStatus ApexService::calculateSizeForCompressedApex(
     const CompressedApexInfoList& compressed_apex_info_list,
     int64_t* required_size) {
+  LOG(INFO) << "calculateSizeForCompressedApex() received by ApexService";
+  auto check = CheckCallerSystemOrRoot("calculateSizeForCompressedApex");
+  if (!check.isOk()) {
+    return check;
+  }
   std::vector<std::tuple<std::string, int64_t, int64_t>> compressed_apexes;
   compressed_apexes.reserve(compressed_apex_info_list.apexInfos.size());
   for (const auto& apex_info : compressed_apex_info_list.apexInfos) {
@@ -290,6 +295,11 @@ BinderStatus ApexService::calculateSizeForCompressedApex(
 
 BinderStatus ApexService::reserveSpaceForCompressedApex(
     const CompressedApexInfoList& compressed_apex_info_list) {
+  LOG(INFO) << "reserveSpaceForCompressedApex() received by ApexService";
+  auto check = CheckCallerSystemOrRoot("reserveSpaceForCompressedApex");
+  if (!check.isOk()) {
+    return check;
+  }
   int64_t required_size;
   if (auto res = calculateSizeForCompressedApex(compressed_apex_info_list,
                                                 &required_size);
