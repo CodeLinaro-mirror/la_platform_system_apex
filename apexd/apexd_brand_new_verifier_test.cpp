@@ -20,7 +20,6 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/result-gmock.h>
-#include <android-base/stringprintf.h>
 #include <gtest/gtest.h>
 #include <sys/stat.h>
 

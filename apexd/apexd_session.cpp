@@ -18,13 +18,14 @@
 
 #include <android-base/errors.h>
 #include <android-base/logging.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
 
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "apexd_utils.h"
@@ -33,7 +34,7 @@
 
 using android::base::Error;
 using android::base::Result;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using apex::proto::SessionState;
 
 namespace android {
@@ -44,7 +45,7 @@ namespace {
 static constexpr const char* kStateFileName = "state";
 
 static Result<SessionState> ParseSessionState(const std::string& session_dir) {
-  auto path = StringPrintf("%s/%s", session_dir.c_str(), kStateFileName);
+  auto path = StrCat(session_dir, "/", kStateFileName);
   SessionState state;
   std::fstream state_file(path, std::ios::in | std::ios::binary);
   if (!state_file) {
@@ -170,8 +171,7 @@ Result<void> ApexSession::UpdateStateAndCommit(
     const SessionState::State& session_state) {
   state_.set_state(session_state);
 
-  auto state_file_path =
-      StringPrintf("%s/%s", session_dir_.c_str(), kStateFileName);
+  auto state_file_path = StrCat(session_dir_, "/", kStateFileName);
 
   std::fstream state_file(state_file_path,
                           std::ios::out | std::ios::trunc | std::ios::binary);
@@ -238,7 +238,7 @@ Result<ApexSession> ApexSessionManager::CreateSession(int session_id) {
 
 Result<ApexSession> ApexSessionManager::GetSession(int session_id) const {
   auto session_dir =
-      StringPrintf("%s/%d", sessions_base_dir_.c_str(), session_id);
+      StrCat(sessions_base_dir_, "/", std::to_string(session_id));
 
   auto state = OR_RETURN(ParseSessionState(session_dir));
   return ApexSession(std::move(state), std::move(session_dir));

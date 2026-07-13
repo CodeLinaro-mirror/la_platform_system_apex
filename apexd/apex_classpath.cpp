@@ -18,7 +18,6 @@
 
 #include <android-base/file.h>
 #include <android-base/scopeguard.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <logwrap/logwrap.h>
 
@@ -29,7 +28,7 @@ namespace android {
 namespace apex {
 
 using ::android::base::Error;
-using ::android::base::StringPrintf;
+using ::android::base::StrCat;
 
 android::base::Result<ClassPath> ClassPath::DeriveClassPath(
     const std::vector<std::string>& temp_mounted_apex_paths,
@@ -41,19 +40,16 @@ android::base::Result<ClassPath> ClassPath::DeriveClassPath(
   // Call derive_classpath binary to generate required information
 
   // Prefer using the binary from staged session if possible
-  std::string apex_of_binary =
-      StringPrintf("/apex/%s", sdkext_module_name.c_str());
+  std::string apex_of_binary = StrCat("/apex/", sdkext_module_name);
   for (const auto& temp_mounted_apex_path : temp_mounted_apex_paths) {
     if (temp_mounted_apex_path.starts_with(apex_of_binary + "@")) {
       apex_of_binary = temp_mounted_apex_path;
       break;
     }
   }
-  std::string binary_path =
-      StringPrintf("%s/bin/derive_classpath", apex_of_binary.c_str());
+  std::string binary_path = StrCat(apex_of_binary, "/bin/derive_classpath");
   std::string scan_dirs_flag =
-      StringPrintf("--scan-dirs=%s",
-                   android::base::Join(temp_mounted_apex_paths, ",").c_str());
+      StrCat("--scan-dirs=", android::base::Join(temp_mounted_apex_paths, ","));
 
   // Create a temp file to write output
   auto temp_output_path = "/apex/derive_classpath_temp";

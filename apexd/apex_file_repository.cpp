@@ -20,7 +20,6 @@
 #include <android-base/file.h>
 #include <android-base/properties.h>
 #include <android-base/result.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <microdroid/metadata.h>
 
