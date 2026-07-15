@@ -550,7 +550,7 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
     if (use_dio) {
       mount_options += "directio,";
     }
-    mount_options += std::format("fsoffset={}", *apex.GetImageOffset());
+    mount_options += StrCat("fsoffset=", std::to_string(*apex.GetImageOffset()));
     mount_device = apex.GetPath();
   } else if (instance.IsBlockApex(apex)) {
     linear_dev = OR_RETURN(CreateDmLinearForBlockApex(apex, device_name));

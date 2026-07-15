@@ -503,7 +503,7 @@ static Result<LoopbackDeviceUniqueFd> ConfigureLoopDevice(
 
 [[maybe_unused]] static std::optional<dev_t> ReadLoopDevNum(int num) {
   std::string str;
-  if (ReadFileToString(std::format("/sys/block/loop{}/dev", num), &str)) {
+  if (ReadFileToString(StrCat("/sys/block/loop", std::to_string(num), "/dev"), &str)) {
     unsigned int major, minor;
     if (sscanf(str.c_str(), "%u:%u", &major, &minor) == 2) {
       return makedev(major, minor);
@@ -513,7 +513,7 @@ static Result<LoopbackDeviceUniqueFd> ConfigureLoopDevice(
 }
 
 static Result<EmptyLoopDevice> WaitForLoopDevice(int num) {
-  std::string device = std::format("/dev/block/loop{}", num);
+  std::string device = StrCat("/dev/block/loop", std::to_string(num));
   if constexpr (flags::mount_before_data()) {
     // Let's make the node directly
     if (access(device.c_str(), F_OK) != 0 && errno == ENOENT) {
