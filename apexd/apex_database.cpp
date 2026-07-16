@@ -44,6 +44,7 @@ using android::base::ReadFileToString;
 using android::base::Result;
 using android::base::Split;
 using android::base::StartsWith;
+using android::base::StrCat;
 using android::base::Trim;
 using android::dm::DeviceMapper;
 
@@ -339,20 +340,13 @@ void MountedApexDatabase::PopulateFromMounts()
     auto [package, version] = ParseMountPoint(mount_point);
     mount_data->version = version;
 
-    std::string mount_details;
-    if (mount_data->deleted) {
-      mount_details += "deleted ";
-    }
-    mount_details += "file " + mount_data->full_path;
-    if (!mount_data->loop_name.empty()) {
-      mount_details += " loop=" + mount_data->loop_name;
-    }
-    if (!mount_data->verity_name.empty()) {
-      mount_details += " verity=" + dm_dev(mount_data->verity_name);
-    }
-    if (!mount_data->linear_name.empty()) {
-      mount_details += " linear=" + dm_dev(mount_data->linear_name);
-    }
+    std::string mount_details = StrCat(
+        mount_data->deleted ? "deleted " : "", "file ", mount_data->full_path,
+        mount_data->loop_name.empty() ? "" : " loop=", mount_data->loop_name,
+        mount_data->verity_name.empty() ? "" : " verity=",
+        mount_data->verity_name.empty() ? "" : dm_dev(mount_data->verity_name),
+        mount_data->linear_name.empty() ? "" : " linear=",
+        mount_data->linear_name.empty() ? "" : dm_dev(mount_data->linear_name));
 
     LOG(INFO) << "Found " << mount_point << " backed by " << mount_details;
     AddMountedApexLocked(package, std::move(*mount_data));

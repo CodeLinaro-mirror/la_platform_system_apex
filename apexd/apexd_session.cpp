@@ -206,11 +206,12 @@ std::vector<std::string> ApexSession::GetStagedApexDirs(
       state_.child_session_ids();
   std::vector<std::string> dirs;
   if (child_session_ids.empty()) {
-    dirs.push_back(staged_session_dir + "/session_" + std::to_string(GetId()));
+    dirs.push_back(
+        StrCat(staged_session_dir, "/session_", std::to_string(GetId())));
   } else {
     for (auto child_session_id : child_session_ids) {
-      dirs.push_back(staged_session_dir + "/session_" +
-                     std::to_string(child_session_id));
+      dirs.push_back(StrCat(staged_session_dir, "/session_",
+                            std::to_string(child_session_id)));
     }
   }
   return dirs;
@@ -229,7 +230,7 @@ Result<ApexSession> ApexSessionManager::CreateSession(int session_id) {
   SessionState state;
   // Create session directory
   std::string session_dir =
-      sessions_base_dir_ + "/" + std::to_string(session_id);
+      StrCat(sessions_base_dir_, "/", std::to_string(session_id));
   OR_RETURN(CreateDirIfNeeded(session_dir, 0700));
   state.set_id(session_id);
 

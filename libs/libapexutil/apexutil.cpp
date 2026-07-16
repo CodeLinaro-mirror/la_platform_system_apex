@@ -25,11 +25,13 @@
 #include <android-base/file.h>
 #include <android-base/logging.h>
 #include <android-base/result.h>
+#include <android-base/strings.h>
 #include <apex_manifest.pb.h>
 
 using ::android::base::Error;
 using ::android::base::ReadFileToString;
 using ::android::base::Result;
+using ::android::base::StrCat;
 using ::apex::proto::ApexManifest;
 
 namespace {
@@ -70,8 +72,8 @@ GetActivePackages(const std::string &apex_root) {
       continue;
     if (strcmp(entry->d_name, "sharedlibs") == 0)
       continue;
-    std::string apex_path = apex_root + "/" + entry->d_name;
-    auto manifest = ParseApexManifest(apex_path + "/apex_manifest.pb");
+    std::string apex_path = StrCat(apex_root, "/", entry->d_name);
+    auto manifest = ParseApexManifest(StrCat(apex_path, "/apex_manifest.pb"));
     if (manifest.has_value()) {
       apexes.emplace(std::move(apex_path), std::move(*manifest));
     } else {

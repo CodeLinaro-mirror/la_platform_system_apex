@@ -144,7 +144,7 @@ static Result<std::string> PartitionParent(const std::string& blockdev) {
   }
 
   std::string link_path;
-  std::string path = "/sys/class/block/" + blockdev;
+  std::string path = StrCat("/sys/class/block/", blockdev);
   if (!android::base::Readlink(path, &link_path)) {
     PLOG(ERROR) << "readlink('" << path << "') failed";
     return blockdev;
@@ -169,8 +169,8 @@ static Result<std::string> PartitionParent(const std::string& blockdev) {
 // Convert a major:minor pair into a block device name.
 static Result<std::string> BlockdevName(dev_t dev) {
   std::string link_path;
-  std::string path = "/sys/dev/block/" + std::to_string(major(dev)) + ":" +
-                     std::to_string(minor(dev));
+  std::string path = StrCat("/sys/dev/block/", std::to_string(major(dev)), ":",
+                            std::to_string(minor(dev)));
   if (!android::base::Readlink(path, &link_path)) {
     return ErrnoErrorf("readlink('{}') failed", path.c_str());
   }
@@ -196,7 +196,7 @@ static Result<uint32_t> BlockDeviceQueueDepth(const std::string& file_path) {
   std::string blockdev;
   if (auto blockdev_name = BlockdevName(statbuf.st_dev);
       blockdev_name.has_value()) {
-    blockdev = "/dev/block/" + *blockdev_name;
+    blockdev = StrCat("/dev/block/", *blockdev_name);
     LOG(VERBOSE) << file_path << " -> " << blockdev;
   } else {
     return Error() << "Failed to convert " << major(statbuf.st_dev) << ":"
