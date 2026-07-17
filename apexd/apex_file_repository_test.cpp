@@ -21,7 +21,7 @@
 #include <android-base/properties.h>
 #include <android-base/result-gmock.h>
 #include <android-base/scopeguard.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <errno.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -48,7 +48,7 @@ using namespace std::literals;
 namespace fs = std::filesystem;
 
 using android::apex::testing::ApexFileEq;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::base::testing::Ok;
 using ::testing::_;
 using ::testing::ContainerEq;
@@ -79,15 +79,14 @@ void PrepareCompressedApex(const std::string& name,
                            const std::string& built_in_dir,
                            const std::string& decompression_dir) {
   fs::copy(GetTestFile(name), built_in_dir);
-  auto compressed_apex =
-      ApexFile::Open(StringPrintf("%s/%s", built_in_dir.c_str(), name.c_str()));
+  auto compressed_apex = ApexFile::Open(StrCat(built_in_dir, "/", name));
 
   const auto& pkg_name = compressed_apex->GetManifest().name();
   const int version = compressed_apex->GetManifest().version();
 
   auto decompression_path =
-      StringPrintf("%s/%s@%d%s", decompression_dir.c_str(), pkg_name.c_str(),
-                   version, kDecompressedApexPackageSuffix);
+      StrCat(decompression_dir, "/", pkg_name, "@", std::to_string(version),
+             kDecompressedApexPackageSuffix);
   compressed_apex->Decompress(decompression_path);
 }
 }  // namespace
@@ -112,8 +111,7 @@ TEST(ApexFileRepositoryTest, InitializeSuccess) {
     {
       auto ret = instance.GetPreinstalledPath(apex->GetManifest().name());
       ASSERT_RESULT_OK(ret);
-      ASSERT_EQ(StringPrintf("%s/%s", built_in_dir.path, apex_name.c_str()),
-                *ret);
+      ASSERT_EQ(StrCat(built_in_dir.path, "/", apex_name), *ret);
     }
 
     {
@@ -189,8 +187,7 @@ TEST(ApexFileRepositoryTest, InitializeSameNameDifferentPathAborts) {
   // Prepare test data.
   TemporaryDir td;
   fs::copy(GetTestFile("apex.apexd_test.apex"), td.path);
-  fs::copy(GetTestFile("apex.apexd_test.apex"),
-           StringPrintf("%s/other.apex", td.path));
+  fs::copy(GetTestFile("apex.apexd_test.apex"), StrCat(td.path, "/other.apex"));
 
   ASSERT_DEATH(
       {
@@ -204,8 +201,8 @@ TEST(ApexFileRepositoryTest, ApexSelectWithMultiApexSuccess) {
   // Prepare test data.
   TemporaryDir td;
   std::string apex_file = GetTestFile("apex.apexd_test.apex");
-  fs::copy(apex_file, StringPrintf("%s/version_a.apex", td.path));
-  fs::copy(apex_file, StringPrintf("%s/version_b.apex", td.path));
+  fs::copy(apex_file, StrCat(td.path, "/version_a.apex"));
+  fs::copy(apex_file, StrCat(td.path, "/version_b.apex"));
   auto apex = ApexFile::Open(apex_file);
   std::string apex_name = apex->GetManifest().name();
 
@@ -220,7 +217,7 @@ TEST(ApexFileRepositoryTest, ApexSelectWithMultiApexSuccess) {
         instance.AddPreInstalledApex({{ApexPartition::Vendor, td.path}}));
     auto ret = instance.GetPreinstalledPath(apex->GetManifest().name());
     ASSERT_RESULT_OK(ret);
-    ASSERT_EQ(StringPrintf("%s/%s", td.path, selected_filename.c_str()), *ret);
+    ASSERT_EQ(StrCat(td.path, "/", selected_filename), *ret);
     instance.Reset();
   };
 
@@ -273,9 +270,9 @@ TEST(ApexFileRepositoryTest, ApexSelectSkipsForDifferingKeys) {
   // Prepare test data.
   TemporaryDir td;
   fs::copy(GetTestFile("apex.apexd_test.apex"),
-           StringPrintf("%s/version_a.apex", td.path));
+           StrCat(td.path, "/version_a.apex"));
   fs::copy(GetTestFile("apex.apexd_test_different_key.apex"),
-           StringPrintf("%s/version_b.apex", td.path));
+           StrCat(td.path, "/version_b.apex"));
   auto apex = ApexFile::Open(GetTestFile("apex.apexd_test.apex"));
   std::string apex_name = apex->GetManifest().name();
   std::string prop_prefix = "debug.apexd.test.bootconfigprefix.";
@@ -299,9 +296,9 @@ TEST(ApexFileRepositoryTest, ApexSelectSkipsForInvalidPartition) {
   // Note: These test files are on /data, which is not a valid partition for
   // multi-installed APEXes.
   fs::copy(GetTestFile("apex.apexd_test.apex"),
-           StringPrintf("%s/version_a.apex", td.path));
+           StrCat(td.path, "/version_a.apex"));
   fs::copy(GetTestFile("apex.apexd_test.apex"),
-           StringPrintf("%s/version_b.apex", td.path));
+           StrCat(td.path, "/version_b.apex"));
   auto apex = ApexFile::Open(GetTestFile("apex.apexd_test.apex"));
   std::string apex_name = apex->GetManifest().name();
   std::string prop_prefix = "debug.apexd.test.bootconfigprefix.";
@@ -325,7 +322,7 @@ TEST(ApexFileRepositoryTest,
   TemporaryDir td;
   fs::copy(GetTestFile("com.android.apex.compressed.v1.capex"), td.path);
   fs::copy(GetTestFile("com.android.apex.compressed.v1.capex"),
-           StringPrintf("%s/other.capex", td.path));
+           StrCat(td.path, "/other.capex"));
 
   ASSERT_DEATH(
       {
@@ -386,12 +383,12 @@ TEST(ApexFileRepositoryTest, IsPreInstalledApex) {
   ASSERT_RESULT_OK(
       instance.AddPreInstalledApex({{ApexPartition::System, td.path}}));
 
-  auto compressed_apex = ApexFile::Open(
-      StringPrintf("%s/com.android.apex.compressed.v1.capex", td.path));
+  auto compressed_apex =
+      ApexFile::Open(StrCat(td.path, "/com.android.apex.compressed.v1.capex"));
   ASSERT_RESULT_OK(compressed_apex);
   ASSERT_TRUE(instance.IsPreInstalledApex(*compressed_apex));
 
-  auto apex1 = ApexFile::Open(StringPrintf("%s/apex.apexd_test.apex", td.path));
+  auto apex1 = ApexFile::Open(StrCat(td.path, "/apex.apexd_test.apex"));
   ASSERT_RESULT_OK(apex1);
   ASSERT_TRUE(instance.IsPreInstalledApex(*apex1));
 
@@ -415,8 +412,7 @@ TEST(ApexFileRepositoryTest, IsDecompressedApex) {
   // Prepare decompressed apex
   std::string filename = "com.android.apex.compressed.v1.apex";
   fs::copy(GetTestFile(filename), decompression_dir.path);
-  auto decompressed_path =
-      StringPrintf("%s/%s", decompression_dir.path, filename.c_str());
+  auto decompressed_path = StrCat(decompression_dir.path, "/", filename);
   auto decompressed_apex = ApexFile::Open(decompressed_path);
 
   // Any file which is already located in |decompression_dir| should be
@@ -425,7 +421,7 @@ TEST(ApexFileRepositoryTest, IsDecompressedApex) {
 
   // Hard links with same file name is not considered decompressed
   TemporaryDir active_dir;
-  auto active_path = StringPrintf("%s/%s", active_dir.path, filename.c_str());
+  auto active_path = StrCat(active_dir.path, "/", filename);
   std::error_code ec;
   fs::create_hard_link(decompressed_path, active_path, ec);
   ASSERT_FALSE(ec) << "Failed to create hardlink";
@@ -442,8 +438,8 @@ TEST(ApexFileRepositoryTest, AddAndGetDataApex) {
                         built_in_dir.path, decompression_dir.path);
   // Add a data apex that has kDecompressedApexPackageSuffix
   fs::copy(GetTestFile("com.android.apex.compressed.v1.apex"),
-           StringPrintf("%s/com.android.apex.compressed@1%s", data_dir.path,
-                        kDecompressedApexPackageSuffix));
+           StrCat(data_dir.path, "/com.android.apex.compressed@1",
+                  kDecompressedApexPackageSuffix));
 
   ApexFileRepository instance(decompression_dir.path);
   ASSERT_RESULT_OK(instance.AddPreInstalledApex(
@@ -454,7 +450,7 @@ TEST(ApexFileRepositoryTest, AddAndGetDataApex) {
   // Decompressed APEX should not be included
   auto data_apexs = ApexFileRepositoryAccessor::GetDataApexFiles(instance);
   auto normal_apex =
-      ApexFile::Open(StringPrintf("%s/apex.apexd_test_v2.apex", data_dir.path));
+      ApexFile::Open(StrCat(data_dir.path, "/apex.apexd_test_v2.apex"));
   ASSERT_THAT(data_apexs, UnorderedElementsAre(ApexFileEq(*normal_apex)));
 }
 
@@ -517,7 +513,7 @@ TEST(ApexFileRepositoryTest, AddDataApexPrioritizeHigherVersionApex) {
 
   auto data_apexs = ApexFileRepositoryAccessor::GetDataApexFiles(instance);
   auto normal_apex =
-      ApexFile::Open(StringPrintf("%s/apex.apexd_test_v2.apex", data_dir.path));
+      ApexFile::Open(StrCat(data_dir.path, "/apex.apexd_test_v2.apex"));
   ASSERT_THAT(data_apexs, UnorderedElementsAre(ApexFileEq(*normal_apex)));
 }
 
@@ -578,10 +574,10 @@ TEST(ApexFileRepositoryTest, GetPreInstalledApexFiles) {
       {{ApexPartition::System, built_in_dir.path}}));
 
   auto pre_installed_apexs = instance.GetPreInstalledApexFiles();
-  auto pre_apex_1 = ApexFile::Open(
-      StringPrintf("%s/apex.apexd_test.apex", built_in_dir.path));
-  auto pre_apex_2 = ApexFile::Open(StringPrintf(
-      "%s/com.android.apex.compressed.v1.capex", built_in_dir.path));
+  auto pre_apex_1 =
+      ApexFile::Open(StrCat(built_in_dir.path, "/apex.apexd_test.apex"));
+  auto pre_apex_2 = ApexFile::Open(
+      StrCat(built_in_dir.path, "/com.android.apex.compressed.v1.capex"));
   ASSERT_THAT(
       pre_installed_apexs,
       UnorderedElementsAre(ApexFileEq(*pre_apex_1), ApexFileEq(*pre_apex_2)));
@@ -677,8 +673,8 @@ TEST(ApexFileRepositoryTest, GetPreInstalledApex) {
   ASSERT_RESULT_OK(instance.AddPreInstalledApex(
       {{ApexPartition::System, built_in_dir.path}}));
 
-  auto apex = ApexFile::Open(
-      StringPrintf("%s/apex.apexd_test.apex", built_in_dir.path));
+  auto apex =
+      ApexFile::Open(StrCat(built_in_dir.path, "/apex.apexd_test.apex"));
   ASSERT_RESULT_OK(apex);
 
   auto ret = instance.GetPreInstalledApex("com.android.apex.test_package");

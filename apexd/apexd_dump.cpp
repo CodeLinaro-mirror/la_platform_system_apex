@@ -18,7 +18,6 @@
 
 #include <libdm/dm.h>
 
-#include <format>
 #include <iostream>
 #include <print>
 #include <sstream>
@@ -28,6 +27,8 @@
 #include "apex_constants.h"
 #include "apexd.h"
 #include "apexd_session.h"
+
+#include <android-base/strings.h>
 
 namespace android::apex {
 
@@ -94,7 +95,7 @@ void DumpMounts(std::ostream& out) {
     if (!dm.GetDmDevicePathByName(name, &path)) {
       path = "(err)";
     }
-    out << std::format(" {}={}({})", type, path, name);
+    out << android::base::StrCat(" ", type, "=", path, "(", name, ")");
   };
 
   MountedApexDatabase db;

@@ -18,7 +18,6 @@
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <openssl/sha.h>
 
@@ -86,17 +85,15 @@ static constexpr const char* kExpectedCtsShimFiles[] = {
 
 Result<std::vector<std::string>> GetAllowedHashes(const std::string& path) {
   using android::base::ReadFileToString;
-  using android::base::StringPrintf;
-  const std::string& file_path =
-      StringPrintf("%s/%s", path.c_str(), kHashFilePath);
+  const std::string file_path = android::base::StrCat(path, "/", kHashFilePath);
   LOG(DEBUG) << "Reading SHA512 from " << file_path;
   std::string hash;
   if (!ReadFileToString(file_path, &hash, false /* follows symlinks */)) {
     return ErrnoError() << "Failed to read " << file_path;
   }
   std::vector<std::string> allowed_hashes = android::base::Split(hash, "\n");
-  auto system_shim_hash = CalculateSha512(
-      StringPrintf("%s/%s", kApexPackageSystemDir, shim::kSystemShimApexName));
+  auto system_shim_hash = CalculateSha512(android::base::StrCat(
+      kApexPackageSystemDir, "/", shim::kSystemShimApexName));
   if (!system_shim_hash.has_value()) {
     return system_shim_hash.error();
   }

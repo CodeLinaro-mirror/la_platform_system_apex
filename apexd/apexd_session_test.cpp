@@ -20,7 +20,6 @@
 #include <android-base/result-gmock.h>
 #include <android-base/result.h>
 #include <android-base/scopeguard.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <errno.h>
 #include <gmock/gmock.h>

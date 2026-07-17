@@ -19,7 +19,7 @@
 #include <android-base/file.h>
 #include <android-base/result-gmock.h>
 #include <android-base/scopeguard.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <android-base/unique_fd.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -152,13 +152,14 @@ TEST(Loop, CreateDeviceNodeIfMissing) {
   // 2. ueventd will create the device node. We wait for it and then delete it
   //    to simulate a race condition where apexd runs before ueventd has
   //    created the node.
-  std::string dev_path = base::StringPrintf("/dev/block/loop%d", num);
+  std::string dev_path = base::StrCat("/dev/block/loop", std::to_string(num));
   ASSERT_THAT(WaitForFile(dev_path, 5s), Ok());
   ASSERT_EQ(unlink(dev_path.c_str()), 0) << strerror(errno);
   ASSERT_NE(access(dev_path.c_str(), F_OK), 0);
 
   // 3. The /sys entry should still exist, as it's managed by the kernel.
-  std::string sys_path = base::StringPrintf("/sys/block/loop%d/dev", num);
+  std::string sys_path =
+      base::StrCat("/sys/block/loop", std::to_string(num), "/dev");
   ASSERT_EQ(access(sys_path.c_str(), F_OK), 0) << strerror(errno);
 
   // 4. Call CreateAndConfigureLoopDevice with the specific loop id. It should

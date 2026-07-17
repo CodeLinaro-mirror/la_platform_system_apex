@@ -20,7 +20,6 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/result.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <android/apex/BnApexService.h>
 #include <binder/IPCThreadState.h>
@@ -34,6 +33,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <utils/String16.h>
+
+#include <string>
 
 #include "apex_constants.h"
 #include "apex_file.h"

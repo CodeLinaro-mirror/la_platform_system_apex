@@ -19,7 +19,6 @@
 #include <android-base/file.h>
 #include <android-base/result-gmock.h>
 #include <android-base/result.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <errno.h>
 #include <gtest/gtest.h>
@@ -41,7 +40,7 @@ namespace fs = std::filesystem;
 
 using android::base::Basename;
 using android::base::Join;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::base::testing::HasError;
 using android::base::testing::Ok;
 using android::base::testing::WithMessage;
@@ -62,7 +61,7 @@ TEST(ApexdUtilTest, DeleteDirContent) {
   TemporaryDir root_dir;
   TemporaryFile child_file_1(root_dir.path);
   TemporaryFile child_file_2(root_dir.path);
-  std::string child_dir = StringPrintf("%s/child-dir", root_dir.path);
+  std::string child_dir = StrCat(root_dir.path, "/child-dir");
   CreateDirIfNeeded(child_dir, 0755);
   TemporaryFile nested_file(child_dir);
 
@@ -150,7 +149,7 @@ TEST(ApexdUtilTest, MoveDir) {
   TemporaryDir to;
 
   TemporaryFile from_1(from.path);
-  auto from_subdir = StringPrintf("%s/subdir", from.path);
+  auto from_subdir = StrCat(from.path, "/subdir");
   if (mkdir(from_subdir.c_str(), 07000) != 0) {
     FAIL() << "Failed to mkdir " << from_subdir << " : " << strerror(errno);
   }
@@ -166,9 +165,9 @@ TEST(ApexdUtilTest, MoveDir) {
   }
 
   static const std::vector<std::string> expected = {
-      StringPrintf("%s/%s", to.path, Basename(from_1.path).c_str()),
-      StringPrintf("%s/subdir", to.path),
-      StringPrintf("%s/subdir/%s", to.path, Basename(from_2.path).c_str()),
+      StrCat(to.path, "/", Basename(from_1.path)),
+      StrCat(to.path, "/subdir"),
+      StrCat(to.path, "/subdir/", Basename(from_2.path)),
   };
   ASSERT_THAT(content, UnorderedElementsAreArray(expected));
 }
@@ -196,7 +195,7 @@ TEST(ApexdUtilTest, MoveDirToDoesNotExist) {
 
   TemporaryDir from;
   TemporaryFile from_1(from.path);
-  auto from_subdir = StringPrintf("%s/subdir", from.path);
+  auto from_subdir = StrCat(from.path, "/subdir");
   if (mkdir(from_subdir.c_str(), 07000) != 0) {
     FAIL() << "Failed to mkdir " << from_subdir << " : " << strerror(errno);
   }
@@ -218,10 +217,10 @@ TEST(ApexdUtilTest, FindFilesBySuffix) {
   TemporaryDir td;
 
   // create files with different suffix
-  const std::string first_filename = StringPrintf("%s/first.a", td.path);
-  const std::string second_filename = StringPrintf("%s/second.b", td.path);
-  const std::string third_filename = StringPrintf("%s/third.c", td.path);
-  const std::string fourth_filename = StringPrintf("%s/fourth.c", td.path);
+  const std::string first_filename = StrCat(td.path, "/first.a");
+  const std::string second_filename = StrCat(td.path, "/second.b");
+  const std::string third_filename = StrCat(td.path, "/third.c");
+  const std::string fourth_filename = StrCat(td.path, "/fourth.c");
 
   std::ofstream first_file(first_filename);
   std::ofstream second_file(second_filename);

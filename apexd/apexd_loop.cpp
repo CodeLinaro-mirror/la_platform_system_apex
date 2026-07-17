@@ -23,7 +23,6 @@
 #include <android-base/logging.h>
 #include <android-base/parseint.h>
 #include <android-base/properties.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <dirent.h>
 #include <fcntl.h>
@@ -61,7 +60,7 @@ using android::base::ReadFdToString;
 using android::base::ReadFileToString;
 using android::base::Result;
 using android::base::StartsWith;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::base::unique_fd;
 using android::base::WriteStringToFd;
 using android::dm::DeviceMapper;
@@ -104,7 +103,7 @@ Result<void> ConfigureScheduler(const std::string& device_path) {
   const std::string device_name = Basename(device_path);
 
   const std::string sysfs_path =
-      StringPrintf("/sys/block/%s/queue/scheduler", device_name.c_str());
+      StrCat("/sys/block/", device_name, "/queue/scheduler");
   unique_fd sysfs_fd(open(sysfs_path.c_str(), O_RDWR | O_CLOEXEC));
   if (sysfs_fd.get() == -1) {
     return ErrnoError() << "Failed to open " << sysfs_path;
@@ -234,7 +233,7 @@ static Result<uint32_t> BlockDeviceQueueDepth(const std::string& file_path) {
   blockdev = *maybe_parent;
   LOG(VERBOSE) << "Partition parent: " << blockdev;
   const std::string nr_tags_path =
-      StringPrintf("/sys/class/block/%s/mq/0/nr_tags", blockdev.c_str());
+      StrCat("/sys/class/block/", blockdev, "/mq/0/nr_tags");
   std::string nr_tags;
   if (!ReadFileToString(nr_tags_path, &nr_tags)) {
     return ErrnoError() << "Failed to read " << nr_tags_path;
@@ -263,7 +262,7 @@ Result<void> ConfigureQueueDepth(const std::string& loop_device_path,
   const std::string loop_device_name = Basename(loop_device_path);
 
   const std::string sysfs_path =
-      StringPrintf("/sys/block/%s/queue/nr_requests", loop_device_name.c_str());
+      StrCat("/sys/block/", loop_device_name, "/queue/nr_requests");
   unique_fd sysfs_fd(open(sysfs_path.c_str(), O_RDWR | O_CLOEXEC));
   if (sysfs_fd.get() == -1) {
     return ErrnoErrorf("Failed to open {}", sysfs_path);
@@ -289,7 +288,7 @@ Result<void> ConfigureQueueDepth(const std::string& loop_device_path,
   // Only report write failures if reducing the queue depth. Attempts to
   // increase the queue depth are rejected by the kernel if no I/O scheduler
   // is associated with the request queue.
-  if (!WriteStringToFd(StringPrintf("%u", *qd), sysfs_fd) &&
+  if (!WriteStringToFd(std::to_string(*qd), sysfs_fd) &&
       *qd < cur_nr_requests) {
     return ErrnoErrorf("Failed to write {} to {}", *qd, sysfs_path);
   }
@@ -302,7 +301,7 @@ Result<void> ConfigureReadAheadSysfs(const std::string& device_path) {
   std::string device_name = Basename(device_path);
 
   std::string sysfs_device =
-      StringPrintf("/sys/block/%s/queue/read_ahead_kb", device_name.c_str());
+      StrCat("/sys/block/", device_name, "/queue/read_ahead_kb");
   unique_fd sysfs_fd(open(sysfs_device.c_str(), O_RDWR | O_CLOEXEC));
   if (sysfs_fd.get() == -1) {
     return ErrnoError() << "Failed to open " << sysfs_device;
@@ -377,7 +376,8 @@ Result<void> PreAllocateLoopDevices(size_t num) {
       // When LOOP_CTL_ADD failed with EEXIST, it can check
       // whether it is already in use.
       // Otherwise, the loop devices pre-allocated by the kernel can be used.
-      std::string loop_device = StringPrintf("/sys/block/loop%zu/loop", id);
+      std::string loop_device =
+          StrCat("/sys/block/loop", std::to_string(id), "/loop");
       if (access(loop_device.c_str(), F_OK) == 0) {
         LOG(WARNING) << "Loop device " << id << " already in use";
       } else {
@@ -503,7 +503,7 @@ static Result<LoopbackDeviceUniqueFd> ConfigureLoopDevice(
 
 [[maybe_unused]] static std::optional<dev_t> ReadLoopDevNum(int num) {
   std::string str;
-  if (ReadFileToString(std::format("/sys/block/loop{}/dev", num), &str)) {
+  if (ReadFileToString(StrCat("/sys/block/loop", std::to_string(num), "/dev"), &str)) {
     unsigned int major, minor;
     if (sscanf(str.c_str(), "%u:%u", &major, &minor) == 2) {
       return makedev(major, minor);
@@ -513,7 +513,7 @@ static Result<LoopbackDeviceUniqueFd> ConfigureLoopDevice(
 }
 
 static Result<EmptyLoopDevice> WaitForLoopDevice(int num) {
-  std::string device = std::format("/dev/block/loop{}", num);
+  std::string device = StrCat("/dev/block/loop", std::to_string(num));
   if constexpr (flags::mount_before_data()) {
     // Let's make the node directly
     if (access(device.c_str(), F_OK) != 0 && errno == ENOENT) {

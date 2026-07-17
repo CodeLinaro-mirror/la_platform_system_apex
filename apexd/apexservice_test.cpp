@@ -20,7 +20,6 @@
 #include <android-base/properties.h>
 #include <android-base/result-gmock.h>
 #include <android-base/scopeguard.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <android/apex/ApexInfo.h>
 #include <android/apex/IApexService.h>
@@ -79,7 +78,7 @@ using android::base::Join;
 using android::base::Result;
 using android::base::SetProperty;
 using android::base::StartsWith;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::base::unique_fd;
 using android::base::testing::Ok;
 using android::dm::DeviceMapper;
@@ -1080,9 +1079,9 @@ TEST_F(ApexServiceTest, BackupActivePackages) {
   auto backups = ReadEntireDir(kApexBackupDir);
   ASSERT_RESULT_OK(backups);
   auto backup1 =
-      StringPrintf("%s/com.android.apex.test_package@1.apex", kApexBackupDir);
+      StrCat(kApexBackupDir, "/com.android.apex.test_package@1.apex");
   auto backup2 =
-      StringPrintf("%s/com.android.apex.test_package_2@1.apex", kApexBackupDir);
+      StrCat(kApexBackupDir, "/com.android.apex.test_package_2@1.apex");
   ASSERT_THAT(*backups, UnorderedElementsAre(backup1, backup2));
 }
 
@@ -1107,7 +1106,7 @@ TEST_F(ApexServiceTest, BackupActivePackagesClearsPreviousBackup) {
   // Make sure /data/apex/backups exists.
   ASSERT_RESULT_OK(CreateDirIfNeeded(std::string(kApexBackupDir), 0700));
   // Create some bogus files in /data/apex/backups.
-  std::ofstream old_backup(StringPrintf("%s/file1", kApexBackupDir));
+  std::ofstream old_backup(StrCat(kApexBackupDir, "/file1"));
   ASSERT_TRUE(old_backup.good());
   old_backup.close();
 
@@ -1129,9 +1128,9 @@ TEST_F(ApexServiceTest, BackupActivePackagesClearsPreviousBackup) {
   auto backups = ReadEntireDir(kApexBackupDir);
   ASSERT_RESULT_OK(backups);
   auto backup1 =
-      StringPrintf("%s/com.android.apex.test_package@1.apex", kApexBackupDir);
+      StrCat(kApexBackupDir, "/com.android.apex.test_package@1.apex");
   auto backup2 =
-      StringPrintf("%s/com.android.apex.test_package_2@1.apex", kApexBackupDir);
+      StrCat(kApexBackupDir, "/com.android.apex.test_package_2@1.apex");
   ASSERT_THAT(*backups, UnorderedElementsAre(backup1, backup2));
 }
 
@@ -1249,8 +1248,8 @@ TEST_F(ApexServiceRevertTest, RevertActiveSessionsSuccessful) {
 
   ASSERT_TRUE(IsOk(service_->revertActiveSessions()));
 
-  auto pkg = StringPrintf("%s/com.android.apex.test_package@1.apex",
-                          kActiveApexPackagesDataDir);
+  auto pkg = StrCat(kActiveApexPackagesDataDir,
+                    "/com.android.apex.test_package@1.apex");
   SCOPED_TRACE("");
   CheckActiveApexContents({pkg});
 }
@@ -1280,8 +1279,8 @@ TEST_F(ApexServiceRevertTest,
   ASSERT_TRUE(IsOk(service_->revertActiveSessions()));
 
   // Check that active apexes were not reverted.
-  auto pkg = StringPrintf("%s/com.android.apex.test_package@2.apex",
-                          kActiveApexPackagesDataDir);
+  auto pkg = StrCat(kActiveApexPackagesDataDir,
+                    "/com.android.apex.test_package@2.apex");
   SCOPED_TRACE("");
   CheckActiveApexContents({pkg});
 }
@@ -1358,10 +1357,10 @@ TEST_F(ApexServiceRevertTest, ResumesRevert) {
 
   ASSERT_TRUE(IsOk(service_->resumeRevertIfNeeded()));
 
-  auto pkg1 = StringPrintf("%s/com.android.apex.test_package@1.apex",
-                           kActiveApexPackagesDataDir);
-  auto pkg2 = StringPrintf("%s/com.android.apex.test_package_2@1.apex",
-                           kActiveApexPackagesDataDir);
+  auto pkg1 = StrCat(kActiveApexPackagesDataDir,
+                     "/com.android.apex.test_package@1.apex");
+  auto pkg2 = StrCat(kActiveApexPackagesDataDir,
+                     "/com.android.apex.test_package_2@1.apex");
   SCOPED_TRACE("");
   CheckActiveApexContents({pkg1, pkg2});
 
@@ -1696,11 +1695,10 @@ class LogTestToLogcat : public ::testing::EmptyTestEventListener {
 #ifdef __ANDROID__
     using base::LogId;
     using base::LogSeverity;
-    using base::StringPrintf;
     base::LogdLogger l;
-    std::string msg =
-        StringPrintf("=== %s::%s (%s:%d)", test_info.test_suite_name(),
-                     test_info.name(), test_info.file(), test_info.line());
+    std::string msg = StrCat("=== ", test_info.test_suite_name(),
+                             "::", test_info.name(), " (", test_info.file(),
+                             ":", std::to_string(test_info.line()), ")");
     l(LogId::MAIN, LogSeverity::INFO, "ApexServiceTestCases", __FILE__,
       __LINE__, msg.c_str());
 #else

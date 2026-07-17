@@ -26,7 +26,6 @@
 #include <android-base/parseint.h>
 #include <android-base/properties.h>
 #include <android-base/scopeguard.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <android-base/thread_annotations.h>
 #include <android-base/unique_fd.h>
@@ -112,7 +111,7 @@ using android::base::RemoveFileIfExists;
 using android::base::Result;
 using android::base::SetProperty;
 using android::base::StartsWith;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::base::unique_fd;
 using android::base::WriteStringToFile;
 using android::dm::DeviceMapper;
@@ -551,7 +550,7 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
     if (use_dio) {
       mount_options += "directio,";
     }
-    mount_options += std::format("fsoffset={}", *apex.GetImageOffset());
+    mount_options += StrCat("fsoffset=", std::to_string(*apex.GetImageOffset()));
     mount_device = apex.GetPath();
   } else if (instance.IsBlockApex(apex)) {
     linear_dev = OR_RETURN(CreateDmLinearForBlockApex(apex, device_name));
@@ -827,9 +826,8 @@ Result<std::vector<ApexFile>> OpenApexFiles(
 }
 
 Result<void> ValidateStagingShimApex(const ApexFile& to) {
-  using android::base::StringPrintf;
   auto system_shim = ApexFile::Open(
-      StringPrintf("%s/%s", kApexPackageSystemDir, shim::kSystemShimApexName));
+      StrCat(kApexPackageSystemDir, "/", shim::kSystemShimApexName));
   if (!system_shim.has_value()) {
     return system_shim.error();
   }
@@ -1036,9 +1034,8 @@ Result<void> BackupActivePackages() {
   }
 
   auto backup_path_fn = [](const ApexFile& apex_file) {
-    return StringPrintf("%s/%s%s", kApexBackupDir,
-                        GetPackageId(apex_file.GetManifest()).c_str(),
-                        kApexPackageSuffix);
+    return StrCat(kApexBackupDir, "/", GetPackageId(apex_file.GetManifest()),
+                  kApexPackageSuffix);
   };
 
   auto deleter = []() {
@@ -1222,15 +1219,15 @@ bool IsMounted(const std::string& full_path) {
 }
 
 std::string GetPackageMountPoint(const ApexManifest& manifest) {
-  return StringPrintf("%s/%s", kApexRoot, GetPackageId(manifest).c_str());
+  return StrCat(kApexRoot, "/", GetPackageId(manifest));
 }
 
 std::string GetPackageTempMountPoint(const ApexManifest& manifest) {
-  return StringPrintf("%s.tmp", GetPackageMountPoint(manifest).c_str());
+  return StrCat(GetPackageMountPoint(manifest), ".tmp");
 }
 
 std::string GetActiveMountPoint(const ApexManifest& manifest) {
-  return StringPrintf("%s/%s", kApexRoot, manifest.name().c_str());
+  return StrCat(kApexRoot, "/", manifest.name());
 }
 
 }  // namespace apexd_private
@@ -1702,9 +1699,8 @@ ActivationResult ActivateApexPackages(ActivationContext& ctx,
             << " packages. duration=" << t;
 
   if (!activation_result.ok()) {
-    std::string error_message =
-        StringPrintf("Failed to activate packages: %s",
-                     activation_result.error_message.c_str());
+    std::string error_message = StrCat("Failed to activate packages: ",
+                                       activation_result.error_message);
     LOG(ERROR) << error_message;
     if (revert_on_error) {
       if (auto st = RevertActiveSessionsAndReboot("", error_message);
@@ -1745,8 +1741,8 @@ Result<void> SnapshotDataDirectory(const std::string& base_dir,
                                    const std::string& apex_name,
                                    bool pre_restore = false) {
   auto rollback_path =
-      StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
-                   rollback_id, pre_restore ? kPreRestoreSuffix : "");
+      StrCat(base_dir, "/", kApexSnapshotSubDir, "/",
+             std::to_string(rollback_id), pre_restore ? kPreRestoreSuffix : "");
   const Result<void> result = CreateDirIfNeeded(rollback_path, 0700);
 
   if (!result.has_value()) {
@@ -1754,10 +1750,8 @@ Result<void> SnapshotDataDirectory(const std::string& base_dir,
                    << " for rollback " << rollback_id
                    << " (apex_name: " << apex_name << "): " << result.error();
   }
-  auto from_path = StringPrintf("%s/%s/%s", base_dir.c_str(), kApexDataSubDir,
-                                apex_name.c_str());
-  auto to_path =
-      StringPrintf("%s/%s", rollback_path.c_str(), apex_name.c_str());
+  auto from_path = StrCat(base_dir, "/", kApexDataSubDir, "/", apex_name);
+  auto to_path = StrCat(rollback_path, "/", apex_name);
 
   Result<void> replace_result = ReplaceFiles(from_path, to_path);
   if (!replace_result.has_value()) {
@@ -1778,11 +1772,10 @@ Result<void> RestoreDataDirectory(const std::string& base_dir,
                                   const int rollback_id,
                                   const std::string& apex_name,
                                   bool pre_restore = false) {
-  auto from_path = StringPrintf(
-      "%s/%s/%d%s/%s", base_dir.c_str(), kApexSnapshotSubDir, rollback_id,
-      pre_restore ? kPreRestoreSuffix : "", apex_name.c_str());
-  auto to_path = StringPrintf("%s/%s/%s", base_dir.c_str(), kApexDataSubDir,
-                              apex_name.c_str());
+  auto from_path = StrCat(base_dir, "/", kApexSnapshotSubDir, "/",
+                          std::to_string(rollback_id),
+                          pre_restore ? kPreRestoreSuffix : "", "/", apex_name);
+  auto to_path = StrCat(base_dir, "/", kApexDataSubDir, "/", apex_name);
 
   Result<void> result = ReplaceFiles(from_path, to_path);
   if (!result.has_value()) {
@@ -1862,20 +1855,20 @@ int SnapshotOrRestoreDeUserData() {
 
 Result<void> SnapshotCeData(const int user_id, const int rollback_id,
                             const std::string& apex_name) {
-  auto base_dir = StringPrintf("%s/%d", kCeDataDir, user_id);
+  auto base_dir = StrCat(kCeDataDir, "/", std::to_string(user_id));
   return SnapshotDataDirectory(base_dir, rollback_id, apex_name);
 }
 
 Result<void> RestoreCeData(const int user_id, const int rollback_id,
                            const std::string& apex_name) {
-  auto base_dir = StringPrintf("%s/%d", kCeDataDir, user_id);
+  auto base_dir = StrCat(kCeDataDir, "/", std::to_string(user_id));
   return RestoreDataDirectory(base_dir, rollback_id, apex_name);
 }
 
 Result<void> DestroySnapshots(const std::string& base_dir,
                               const int rollback_id) {
-  auto path = StringPrintf("%s/%s/%d", base_dir.c_str(), kApexSnapshotSubDir,
-                           rollback_id);
+  auto path = StrCat(base_dir, "/", kApexSnapshotSubDir, "/",
+                     std::to_string(rollback_id));
   return DeleteDir(path);
 }
 
@@ -1895,8 +1888,8 @@ Result<void> DestroyDeSnapshots(const int rollback_id) {
 }
 
 Result<void> DestroyCeSnapshots(const int user_id, const int rollback_id) {
-  auto path = StringPrintf("%s/%d/%s/%d", kCeDataDir, user_id,
-                           kApexSnapshotSubDir, rollback_id);
+  auto path = StrCat(kCeDataDir, "/", std::to_string(user_id), "/",
+                     kApexSnapshotSubDir, "/", std::to_string(rollback_id));
   return DeleteDir(path);
 }
 
@@ -1906,8 +1899,8 @@ Result<void> DestroyCeSnapshots(const int user_id, const int rollback_id) {
  */
 Result<void> DestroyCeSnapshotsNotSpecified(
     int user_id, const std::vector<int>& retain_rollback_ids) {
-  auto snapshot_root =
-      StringPrintf("%s/%d/%s", kCeDataDir, user_id, kApexSnapshotSubDir);
+  auto snapshot_root = StrCat(kCeDataDir, "/", std::to_string(user_id), "/",
+                              kApexSnapshotSubDir);
   auto snapshot_dirs = GetSubdirs(snapshot_root);
   if (!snapshot_dirs.has_value()) {
     return Error() << "Error reading snapshot dirs " << snapshot_dirs.error();
@@ -1933,8 +1926,8 @@ Result<void> DestroyCeSnapshotsNotSpecified(
 void RestorePreRestoreSnapshotsIfPresent(const std::string& base_dir,
                                          const ApexSession& session) {
   auto pre_restore_snapshot_path =
-      StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
-                   session.GetRollbackId(), kPreRestoreSuffix);
+      StrCat(base_dir, "/", kApexSnapshotSubDir, "/",
+             std::to_string(session.GetRollbackId()), kPreRestoreSuffix);
   if (auto st = PathExists(pre_restore_snapshot_path);
       st.has_value() && st.value()) {
     for (const auto& apex_name : session.GetApexNames()) {
@@ -1966,8 +1959,8 @@ void RestoreDePreRestoreSnapshotsIfPresent(const ApexSession& session) {
 void DeleteDePreRestoreSnapshots(const std::string& base_dir,
                                  const ApexSession& session) {
   auto pre_restore_snapshot_path =
-      StringPrintf("%s/%s/%d%s", base_dir.c_str(), kApexSnapshotSubDir,
-                   session.GetRollbackId(), kPreRestoreSuffix);
+      StrCat(base_dir, "/", kApexSnapshotSubDir, "/",
+             std::to_string(session.GetRollbackId()), kPreRestoreSuffix);
   Result<void> result = DeleteDir(pre_restore_snapshot_path);
   if (!result.has_value()) {
     LOG(ERROR) << "Deletion of pre-restore snapshot failed: " << result.error();
@@ -2139,9 +2132,8 @@ void ActivateStagedSessions(ActivationContext& ctx,
 
 namespace {
 std::string StageDestPath(const ApexFile& apex_file) {
-  return StringPrintf("%s/%s%s", gConfig->active_apex_data_dir,
-                      GetPackageId(apex_file.GetManifest()).c_str(),
-                      kApexPackageSuffix);
+  return StrCat(gConfig->active_apex_data_dir, "/",
+                GetPackageId(apex_file.GetManifest()), kApexPackageSuffix);
 }
 
 }  // namespace
@@ -2709,9 +2701,8 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
                                        bool is_ota_chroot) {
   LOG(INFO) << "Processing compressed APEX " << capex.GetPath();
   const auto decompressed_apex_path =
-      StringPrintf("%s/%s%s", gConfig->decompression_dir,
-                   GetPackageId(capex.GetManifest()).c_str(),
-                   kDecompressedApexPackageSuffix);
+      StrCat(gConfig->decompression_dir, "/", GetPackageId(capex.GetManifest()),
+             kDecompressedApexPackageSuffix);
   // Check if decompressed APEX already exist
   auto decompressed_path_exists = PathExists(decompressed_apex_path);
   if (decompressed_path_exists.has_value() && *decompressed_path_exists) {
@@ -2732,9 +2723,9 @@ Result<ApexFile> ProcessCompressedApex(const ApexFile& capex,
   }
 
   // We can also reuse existing OTA APEX, depending on situation
-  auto ota_apex_path = StringPrintf("%s/%s%s", gConfig->decompression_dir,
-                                    GetPackageId(capex.GetManifest()).c_str(),
-                                    kOtaApexPackageSuffix);
+  auto ota_apex_path =
+      StrCat(gConfig->decompression_dir, "/", GetPackageId(capex.GetManifest()),
+             kOtaApexPackageSuffix);
   auto ota_path_exists = PathExists(ota_apex_path);
   if (ota_path_exists.has_value() && *ota_path_exists) {
     if (is_ota_chroot) {
@@ -3420,7 +3411,7 @@ Result<void> ReserveSpaceForCompressedApex(int64_t size,
     RemoveFileIfExists(ota_apex);
   }
 
-  auto file_path = StringPrintf("%s/full.tmp", dest_dir.c_str());
+  auto file_path = StrCat(dest_dir, "/full.tmp");
   if (size == 0) {
     LOG(INFO) << "Cleaning up reserved space for compressed APEX";
     // Ota is being cancelled. Clean up reserved space
@@ -3681,9 +3672,9 @@ Result<size_t> ComputePackageIdMinor(const ApexFile& apex) {
                    << apex.GetManifest().name();
   }
   while (true) {
-    std::string target_file =
-        StringPrintf("%s/%s_%zu.apex", gConfig->active_apex_data_dir,
-                     GetPackageId(apex.GetManifest()).c_str(), next_minor);
+    std::string target_file = StrCat(gConfig->active_apex_data_dir, "/",
+                                     GetPackageId(apex.GetManifest()), "_",
+                                     std::to_string(next_minor), ".apex");
     if (access(target_file.c_str(), F_OK) == 0) {
       next_minor++;
     } else {
@@ -3862,8 +3853,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
     }
   } else {
     // Hard-link to final destination
-    target_file = StringPrintf("%s/%s.apex", gConfig->active_apex_data_dir,
-                               new_id.c_str());
+    target_file = StrCat(gConfig->active_apex_data_dir, "/", new_id, ".apex");
     // At this point it should be safe to hard link |temp_apex| to
     // |params->target_file|. In case reboot happens during one of the stages
     // below, then on next boot apexd will pick up the new verified APEX.

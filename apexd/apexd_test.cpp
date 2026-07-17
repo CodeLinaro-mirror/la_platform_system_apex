@@ -20,7 +20,7 @@
 #include <android-base/properties.h>
 #include <android-base/result-gmock.h>
 #include <android-base/scopeguard.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <android-base/unique_fd.h>
 #include <gmock/gmock-matchers.h>
 #include <gmock/gmock.h>
@@ -79,7 +79,7 @@ using android::base::RemoveFileIfExists;
 using android::base::Result;
 using android::base::SetProperty;
 using android::base::Split;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::base::unique_fd;
 using android::base::WriteStringToFile;
 using android::base::testing::HasError;
@@ -185,26 +185,25 @@ static constexpr const char* kTestActiveApexSelinuxCtx =
 class ApexdUnitTest : public ::testing::Test {
  public:
   ApexdUnitTest() {
-    built_in_dir_ = StringPrintf("%s/pre-installed-apex", td_.path);
+    built_in_dir_ = StrCat(td_.path, "/pre-installed-apex");
     partition_ = ApexPartition::System;
     partition_string_ = "SYSTEM";
     block_partition_string_ = "SYSTEM";
-    data_dir_ = StringPrintf("%s/data-apex", td_.path);
-    decompression_dir_ = StringPrintf("%s/decompressed-apex", td_.path);
-    ota_reserved_dir_ = StringPrintf("%s/ota-reserved", td_.path);
-    staged_session_dir_ = StringPrintf("%s/staged-session-dir", td_.path);
+    data_dir_ = StrCat(td_.path, "/data-apex");
+    decompression_dir_ = StrCat(td_.path, "/decompressed-apex");
+    ota_reserved_dir_ = StrCat(td_.path, "/ota-reserved");
+    staged_session_dir_ = StrCat(td_.path, "/staged-session-dir");
 
-    sessions_metadata_dir_ =
-        StringPrintf("%s/metadata-staged-session-dir", td_.path);
+    sessions_metadata_dir_ = StrCat(td_.path, "/metadata-staged-session-dir");
     session_manager_ = ApexSessionManager::Create(sessions_metadata_dir_);
 
-    metadata_images_dir_ = StringPrintf("%s/metadata-images", td_.path);
-    data_images_dir_ = StringPrintf("%s/data-images", td_.path);
+    metadata_images_dir_ = StrCat(td_.path, "/metadata-images");
+    data_images_dir_ = StrCat(td_.path, "/data-images");
     image_manager_ =
         ApexImageManager::Create(metadata_images_dir_, data_images_dir_);
-    metadata_config_dir_ = StringPrintf("%s/metadata-config", td_.path);
-    brand_new_config_dir_ = StringPrintf("%s/brand-new-config", td_.path);
-    checkpoint_file_ = StringPrintf("%s/checkpoint", td_.path);
+    metadata_config_dir_ = StrCat(td_.path, "/metadata-config");
+    brand_new_config_dir_ = StrCat(td_.path, "/brand-new-config");
+    checkpoint_file_ = StrCat(td_.path, "/checkpoint");
 
     config_ = ApexdConfig{
         kTestApexdStatusSysprop,
@@ -235,8 +234,7 @@ class ApexdUnitTest : public ::testing::Test {
   const std::string& GetDecompressionDir() { return decompression_dir_; }
   const std::string& GetOtaReservedDir() { return ota_reserved_dir_; }
   const std::string GetStagedDir(int session_id) {
-    return StringPrintf("%s/session_%d", staged_session_dir_.c_str(),
-                        session_id);
+    return StrCat(staged_session_dir_, "/session_", std::to_string(session_id));
   }
   ApexSessionManager* GetSessionManager() { return session_manager_.get(); }
 
@@ -253,18 +251,18 @@ class ApexdUnitTest : public ::testing::Test {
 
   std::string AddPreInstalledApex(const std::string& apex_name) {
     fs::copy(GetTestFile(apex_name), built_in_dir_);
-    return StringPrintf("%s/%s", built_in_dir_.c_str(), apex_name.c_str());
+    return StrCat(built_in_dir_, "/", apex_name);
   }
 
   std::string AddDataApex(const std::string& apex_name) {
     fs::copy(GetTestFile(apex_name), data_dir_);
-    return StringPrintf("%s/%s", data_dir_.c_str(), apex_name.c_str());
+    return StrCat(data_dir_, "/", apex_name);
   }
 
   std::string AddDataApex(const std::string& apex_name,
                           const std::string& target_name) {
     fs::copy(GetTestFile(apex_name), data_dir_ + "/" + target_name);
-    return StringPrintf("%s/%s", data_dir_.c_str(), target_name.c_str());
+    return StrCat(data_dir_, "/", target_name);
   }
 
   // Returns image name
@@ -294,8 +292,7 @@ class ApexdUnitTest : public ::testing::Test {
         std::to_string(apex_file->GetManifest().version()) +
         std::string(kDecompressedApexPackageSuffix);
     fs::copy(GetTestFile(apex_name), decompression_dir_ + "/" + target_name);
-    return StringPrintf("%s/%s", decompression_dir_.c_str(),
-                        target_name.c_str());
+    return StrCat(decompression_dir_, "/", target_name);
   }
 
   // Copies the compressed apex to |built_in_dir| and decompresses it to
@@ -303,8 +300,7 @@ class ApexdUnitTest : public ::testing::Test {
   std::tuple<std::string, std::string> PrepareCompressedApex(
       const std::string& name, const std::string& built_in_dir) {
     fs::copy(GetTestFile(name), built_in_dir);
-    auto compressed_file_path =
-        StringPrintf("%s/%s", built_in_dir.c_str(), name.c_str());
+    auto compressed_file_path = StrCat(built_in_dir, "/", name);
     auto compressed_apex = ApexFile::Open(compressed_file_path);
     auto decompressed =
         ProcessCompressedApex(*compressed_apex, /*is_ota_chroot*/ false);
@@ -425,9 +421,9 @@ TEST_F(ApexdUnitTest, ProcessCompressedApex) {
 
   auto return_value = ProcessCompressedApex(*compressed_apex, false);
 
-  std::string decompressed_file_path = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_file_path =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
   // Assert output path is not empty
   auto exists = PathExists(decompressed_file_path);
   ASSERT_THAT(exists, HasValue(true));
@@ -497,9 +493,9 @@ TEST_F(ApexdUnitTest, ProcessCompressedApexCanBeCalledMultipleTimes) {
 
   // Capture the creation time of the decompressed APEX
   std::error_code ec;
-  auto decompressed_apex_path = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  auto decompressed_apex_path =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
   auto last_write_time_1 = fs::last_write_time(decompressed_apex_path, ec);
   ASSERT_FALSE(ec) << "Failed to capture last write time of "
                    << decompressed_apex_path;
@@ -527,8 +523,8 @@ TEST_F(ApexdUnitTest, ProcessCompressedApexOnOtaChroot) {
 
   // Decompressed APEX should be located in decompression_dir
   std::string decompressed_file_path =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
   // Assert output path is not empty
   auto exists = PathExists(decompressed_file_path);
   ASSERT_THAT(exists, HasValue(true))
@@ -556,8 +552,8 @@ TEST_F(ApexdUnitTest, ProcessCompressedApexReuseOtaApex) {
 
   // Push an OTA apex that should be reused to skip decompression
   auto ota_apex_path =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
   fs::copy(GetTestFile("com.android.apex.compressed.v1.apex"), ota_apex_path);
   return_value =
       ProcessCompressedApex(*compressed_apex, /* is_ota_chroot= */ false);
@@ -566,9 +562,8 @@ TEST_F(ApexdUnitTest, ProcessCompressedApexReuseOtaApex) {
   // Ota Apex should be cleaned up
   ASSERT_THAT(PathExists(ota_apex_path), HasValue(false));
   ASSERT_EQ(return_value->GetPath(),
-            StringPrintf("%s/com.android.apex.compressed@1%s",
-                         GetDecompressionDir().c_str(),
-                         kDecompressedApexPackageSuffix));
+            StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+                   kDecompressedApexPackageSuffix));
 }
 
 TEST_F(ApexdUnitTest, ShouldAllocateSpaceForDecompression_NewApex) {
@@ -757,8 +752,8 @@ TEST_F(ApexdUnitTest, ReserveSpaceForCompressedApexDeallocateIfPassedZero) {
 TEST_F(ApexdUnitTest, ReserveSpaceForCapexCleansOtaApex) {
   TemporaryDir dest_dir;
 
-  auto ota_apex_path = StringPrintf(
-      "%s/ota_apex%s", GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+  auto ota_apex_path =
+      StrCat(GetDecompressionDir(), "/ota_apex", kOtaApexPackageSuffix);
   auto create_ota_apex = [&]() {
     // Create an ota_apex first
     fs::copy(GetTestFile("com.android.apex.compressed.v1.apex"), ota_apex_path);
@@ -794,8 +789,8 @@ TEST_F(ApexdUnitTest, GetStagedApexFilesNoChild) {
   // Query for its file
   auto result = GetStagedApexFiles(123, {});
 
-  auto apex_file = ApexFile::Open(
-      StringPrintf("%s/apex.apexd_test.apex", GetStagedDir(123).c_str()));
+  auto apex_file =
+      ApexFile::Open(StrCat(GetStagedDir(123), "/apex.apexd_test.apex"));
   ASSERT_THAT(result, HasValue(UnorderedElementsAre(ApexFileEq(*apex_file))));
 }
 
@@ -852,10 +847,10 @@ TEST_F(ApexdUnitTest, GetStagedApexFilesWithChildren) {
   auto result = GetStagedApexFiles(123, {124, 125});
 
   ASSERT_THAT(result, Ok());
-  auto child_apex_file_1 = ApexFile::Open(
-      StringPrintf("%s/apex.apexd_test.apex", GetStagedDir(124).c_str()));
-  auto child_apex_file_2 = ApexFile::Open(
-      StringPrintf("%s/apex.apexd_test.apex", GetStagedDir(125).c_str()));
+  auto child_apex_file_1 =
+      ApexFile::Open(StrCat(GetStagedDir(124), "/apex.apexd_test.apex"));
+  auto child_apex_file_2 =
+      ApexFile::Open(StrCat(GetStagedDir(125), "/apex.apexd_test.apex"));
   ASSERT_THAT(*result, UnorderedElementsAre(ApexFileEq(*child_apex_file_1),
                                             ApexFileEq(*child_apex_file_2)));
 }
@@ -873,9 +868,7 @@ TEST_F(ApexdUnitTest, LogApexRootInfo) {
 // This also supports test-purpose BlockApex via mount.
 class ApexdMountTest : public ApexdUnitTest {
  public:
-  ApexdMountTest() {
-    vm_payload_disk_ = StringPrintf("%s/vm-payload", td_.path);
-  }
+  ApexdMountTest() { vm_payload_disk_ = StrCat(td_.path, "/vm-payload"); }
 
  protected:
   void SetUp() override {
@@ -1802,22 +1795,22 @@ TEST_F(ApexdMountTest, DeactivePackageTearsDownVerityDevice) {
 TEST_F(ApexdMountTest, RemoveInactiveDataApex) {
   AddPreInstalledApex("com.android.apex.compressed.v2.capex");
   // Add a decompressed apex that will not be mounted, so should be removed
-  auto decompressed_apex = StringPrintf("%s/com.android.apex.compressed@1%s",
-                                        GetDecompressionDir().c_str(),
-                                        kDecompressedApexPackageSuffix);
+  auto decompressed_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
   fs::copy(GetTestFile("com.android.apex.compressed.v1.apex"),
            decompressed_apex);
   // Add a decompressed apex that will be mounted, so should be not be removed
-  auto active_decompressed_apex = StringPrintf(
-      "%s/com.android.apex.compressed@2%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  auto active_decompressed_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kDecompressedApexPackageSuffix);
   fs::copy(GetTestFile("com.android.apex.compressed.v2_original.apex"),
            active_decompressed_apex);
   // Apex that do not have kDecompressedApexPackageSuffix, should not be removed
   // from decompression_dir
   auto decompressed_different_suffix =
-      StringPrintf("%s/com.android.apex.compressed@2%s",
-                   GetDecompressionDir().c_str(), kApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kApexPackageSuffix);
   fs::copy(GetTestFile("com.android.apex.compressed.v2_original.apex"),
            decompressed_different_suffix);
 
@@ -2201,8 +2194,8 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapOnlyCompressedApexes) {
 
   // Decompressed APEX should be mounted from decompression_dir
   std::string decompressed_apex =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -2245,8 +2238,8 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapDecompressOnlyOnceMultipleCalls) {
 
   // Decompressed OTA APEX should be mounted
   std::string decompressed_ota_apex =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
 
   // Capture the creation time of the OTA APEX
   std::error_code ec;
@@ -2279,8 +2272,8 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapUpgradeCapex) {
 
   // Upgraded decompressed APEX should be mounted from decompression dir
   std::string decompressed_active_apex =
-      StringPrintf("%s/com.android.apex.compressed@2%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kOtaApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -2320,16 +2313,15 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapSamegradeCapex) {
   PrepareCompressedApex("com.android.apex.compressed.v1.capex",
                         previous_built_in_dir.path);
   // Place a same version capex in current built_in_dir, under a different name
-  auto apex_path =
-      StringPrintf("%s/different-name.capex", GetBuiltInDir().c_str());
+  auto apex_path = StrCat(GetBuiltInDir(), "/different-name.capex");
   fs::copy(GetTestFile("com.android.apex.compressed.v1.capex"), apex_path);
 
   ASSERT_EQ(OnOtaChrootBootstrap(/*also_include_staged_apexes=*/false), 0);
 
   // Previously decompressed APEX should be mounted from decompression_dir
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -2377,8 +2369,8 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapSamegradeCapexDifferentDigest) {
 
   // New decompressed ota APEX should be mounted with kOtaApexPackageSuffix
   std::string decompressed_ota_apex =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -2423,9 +2415,9 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapSamegradeCapexDifferentDigest) {
       GetRootDigest(*different_digest_apex));
 
   // Ensure we didn't remove previous decompressed APEX
-  std::string previous_decompressed_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string previous_decompressed_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
   auto path_exists = PathExists(previous_decompressed_apex);
   ASSERT_TRUE(*path_exists);
 }
@@ -2442,8 +2434,8 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapSamegradeCapexDifferentKey) {
 
   // New decompressed APEX should be mounted from ota_reserved directory
   std::string decompressed_active_apex =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -2527,8 +2519,8 @@ TEST_F(ApexdMountTest,
   // Pre-installed CAPEX should be decompressed again and mounted from
   // decompression_dir
   std::string decompressed_active_apex =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -2612,8 +2604,8 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapDataLowerThanCapex) {
 
   // Decompressed APEX should be mounted from reserved dir
   std::string decompressed_active_apex =
-      StringPrintf("%s/com.android.apex.compressed@2%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kOtaApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -2706,8 +2698,8 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapDataHasDifferentKeyThanCapex) {
 
   // New decompressed APEX should be mounted from ota_reserved directory
   std::string decompressed_active_apex =
-      StringPrintf("%s/com.android.apex.compressed@1%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kOtaApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -3160,9 +3152,9 @@ TEST_F(ApexdMountTest, OnStartOnlyPreInstalledCapexes) {
   OnStart();
 
   // Decompressed APEX should be mounted
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -3251,9 +3243,9 @@ TEST_F(ApexdMountTest, OnStartSystemHasHigherVersionCapexThanData) {
   OnStart();
 
   // Decompressed APEX should be mounted
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@2%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kDecompressedApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -3284,9 +3276,9 @@ TEST_F(ApexdMountTest, OnStartFailsToActivateApexOnDataFallsBackToCapex) {
   OnStart();
 
   // Decompressed APEX should be mounted
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -3319,9 +3311,9 @@ TEST_F(ApexdMountTest, OnStartFallbackToAlreadyDecompressedCapex) {
   OnStart();
 
   // Decompressed APEX should be mounted
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -3356,9 +3348,9 @@ TEST_F(ApexdMountTest, OnStartFallbackToCapexSameVersion) {
   OnStart();
 
   // Decompressed APEX should be mounted
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@2%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kDecompressedApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -3411,8 +3403,8 @@ TEST_F(ApexdMountTest, OnStartOrphanedDecompressedApexInActiveDirectory) {
   // be mounted since it's not in correct location. Instead, the
   // pre-installed APEX should be mounted.
   auto decompressed_apex_in_active_dir =
-      StringPrintf("%s/com.android.apex.compressed@1%s", GetDataDir().c_str(),
-                   kDecompressedApexPackageSuffix);
+      StrCat(GetDataDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
   fs::copy(GetTestFile("com.android.apex.compressed.v1.apex"),
            decompressed_apex_in_active_dir);
   auto apex_path = AddPreInstalledApex("com.android.apex.compressed.v1.apex");
@@ -3452,9 +3444,9 @@ TEST_F(ApexdMountTest, OnStartDecompressedApexVersionDifferentThanCapex) {
 
   // Existing higher version decompressed APEX should be ignored and new
   // pre-installed CAPEX should be decompressed and mounted
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
 
   auto apex_mounts = GetApexMounts();
   ASSERT_THAT(apex_mounts,
@@ -3478,8 +3470,8 @@ TEST_F(ApexdMountTest, OnStartOtaApexKeptUntilSlotSwitch) {
   // Imagine current system has v1 capex and we have v2 incoming via ota
   auto old_capex = AddPreInstalledApex("com.android.apex.compressed.v1.capex");
   auto ota_apex_path =
-      StringPrintf("%s/com.android.apex.compressed@2%s",
-                   GetDecompressionDir().c_str(), kOtaApexPackageSuffix);
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kOtaApexPackageSuffix);
   fs::copy(GetTestFile("com.android.apex.compressed.v2_original.apex"),
            ota_apex_path.c_str());
 
@@ -3491,12 +3483,12 @@ TEST_F(ApexdMountTest, OnStartOtaApexKeptUntilSlotSwitch) {
   // activate it, while after second call it will decompress v2 capex and
   // activate it. We need to make sure that activated APEXes are cleaned up
   // after test finishes.
-  auto old_decompressed_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
-  auto new_decompressed_apex = StringPrintf(
-      "%s/com.android.apex.compressed@2%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  auto old_decompressed_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
+  auto new_decompressed_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@2",
+             kDecompressedApexPackageSuffix);
 
   // First try starting without slot switch. Since we are booting with
   // old pre-installed capex, ota_apex should not be deleted
@@ -3527,9 +3519,9 @@ TEST_F(ApexdMountTest,
   auto apex_path = AddPreInstalledApex("com.android.apex.compressed.v1.capex");
   auto pre_installed_apex = ApexFile::Open(apex_path);
   // Now push an APEX with different root digest as decompressed APEX
-  auto decompressed_apex_path = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  auto decompressed_apex_path =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
   fs::copy(GetTestFile(
                "com.android.apex.compressed.v1_different_digest_original.apex"),
            decompressed_apex_path);
@@ -3575,9 +3567,9 @@ TEST_F(ApexdMountTest, OnStartDecompressedApexVersionSameAsCapexDifferentKey) {
 
   // Existing same version decompressed APEX should be ignored and new
   // pre-installed CAPEX should be decompressed and mounted
-  std::string decompressed_active_apex = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  std::string decompressed_active_apex =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
 
   // Ensure decompressed apex has same digest as pre-installed
   auto pre_installed_apex = ApexFile::Open(apex_path);
@@ -3600,8 +3592,8 @@ TEST_F(ApexdMountTest, UnmountAll) {
   // Mount an apex from decomrpession_dir
   PrepareCompressedApex("com.android.apex.compressed.v1.capex");
   std::string decompressed_apex =
-      StringPrintf("%s/com.android.apex.compressed@1.decompressed.apex",
-                   GetDecompressionDir().c_str());
+      StrCat(GetDecompressionDir(),
+             "/com.android.apex.compressed@1.decompressed.apex");
 
   auto& instance = ApexFileRepository::GetInstance();
   ASSERT_THAT(instance.AddPreInstalledApex({{GetPartition(), GetBuiltInDir()}}),
@@ -4031,8 +4023,8 @@ TEST_F(ApexdUnitTest, StagePackagesSuccess) {
   auto status = StagePackages({GetTestFile("apex.apexd_test.apex")});
   ASSERT_THAT(status, Ok());
 
-  auto staged_path = StringPrintf("%s/com.android.apex.test_package@1.apex",
-                                  GetDataDir().c_str());
+  auto staged_path =
+      StrCat(GetDataDir(), "/com.android.apex.test_package@1.apex");
   ASSERT_EQ(0, access(staged_path.c_str(), F_OK));
 }
 
@@ -4048,8 +4040,8 @@ TEST_F(ApexdUnitTest, StagePackagesClearsPreviouslyActivePackage) {
   auto status = StagePackages({GetTestFile("apex.apexd_test_v2.apex")});
   ASSERT_THAT(status, Ok());
 
-  auto staged_path = StringPrintf("%s/com.android.apex.test_package@2.apex",
-                                  GetDataDir().c_str());
+  auto staged_path =
+      StrCat(GetDataDir(), "/com.android.apex.test_package@2.apex");
   ASSERT_EQ(0, access(staged_path.c_str(), F_OK));
   ASSERT_EQ(-1, access(current_apex.c_str(), F_OK));
   ASSERT_EQ(ENOENT, errno);
@@ -4067,8 +4059,8 @@ TEST_F(ApexdUnitTest, StagePackagesClearsPreviouslyActivePackageDowngrade) {
   auto status = StagePackages({GetTestFile("apex.apexd_test.apex")});
   ASSERT_THAT(status, Ok());
 
-  auto staged_path = StringPrintf("%s/com.android.apex.test_package@1.apex",
-                                  GetDataDir().c_str());
+  auto staged_path =
+      StrCat(GetDataDir(), "/com.android.apex.test_package@1.apex");
   ASSERT_EQ(0, access(staged_path.c_str(), F_OK));
   ASSERT_EQ(-1, access(current_apex.c_str(), F_OK));
   ASSERT_EQ(ENOENT, errno);
@@ -4083,8 +4075,8 @@ TEST_F(ApexdUnitTest, StagePackagesAlreadyStagedPackage) {
   auto status = StagePackages({GetTestFile("apex.apexd_test.apex")});
   ASSERT_THAT(status, Ok());
 
-  auto staged_path = StringPrintf("%s/com.android.apex.test_package@1.apex",
-                                  GetDataDir().c_str());
+  auto staged_path =
+      StrCat(GetDataDir(), "/com.android.apex.test_package@1.apex");
   struct stat stat1;
   ASSERT_EQ(0, stat(staged_path.c_str(), &stat1));
   ASSERT_TRUE(S_ISREG(stat1.st_mode));
@@ -4123,10 +4115,10 @@ TEST_F(ApexdUnitTest, StagePackagesMultiplePackages) {
                      GetTestFile("apex.apexd_test_different_app.apex")});
   ASSERT_THAT(status, Ok());
 
-  auto staged_path1 = StringPrintf("%s/com.android.apex.test_package@2.apex",
-                                   GetDataDir().c_str());
-  auto staged_path2 = StringPrintf("%s/com.android.apex.test_package_2@1.apex",
-                                   GetDataDir().c_str());
+  auto staged_path1 =
+      StrCat(GetDataDir(), "/com.android.apex.test_package@2.apex");
+  auto staged_path2 =
+      StrCat(GetDataDir(), "/com.android.apex.test_package_2@1.apex");
   ASSERT_EQ(0, access(staged_path1.c_str(), F_OK));
   ASSERT_EQ(0, access(staged_path2.c_str(), F_OK));
 }
@@ -4246,9 +4238,9 @@ TEST_F(ApexdUnitTest, ProcessCompressedApexWrongSELinuxContext) {
       ProcessCompressedApex(*compressed_apex, /* is_ota_chroot= */ false);
   ASSERT_THAT(return_value, Ok());
 
-  auto decompressed_apex_path = StringPrintf(
-      "%s/com.android.apex.compressed@1%s", GetDecompressionDir().c_str(),
-      kDecompressedApexPackageSuffix);
+  auto decompressed_apex_path =
+      StrCat(GetDecompressionDir(), "/com.android.apex.compressed@1",
+             kDecompressedApexPackageSuffix);
   // Verify that so far it has correct context.
   ASSERT_EQ(kTestActiveApexSelinuxCtx,
             GetSelinuxContext(decompressed_apex_path));
@@ -4552,8 +4544,7 @@ TEST_F(ApexdUnitTest, StagePackagesSucceedVerifiedBrandNewApex) {
   auto status = StagePackages({GetTestFile("com.android.apex.brand.new.apex")});
 
   ASSERT_RESULT_OK(status);
-  auto staged_path = StringPrintf("%s/com.android.apex.brand.new@1.apex",
-                                  GetDataDir().c_str());
+  auto staged_path = StrCat(GetDataDir(), "/com.android.apex.brand.new@1.apex");
   ASSERT_EQ(0, access(staged_path.c_str(), F_OK));
   file_repository.Reset();
 }
@@ -5546,11 +5537,10 @@ class LogTestToLogcat : public ::testing::EmptyTestEventListener {
 #ifdef __ANDROID__
     using base::LogId;
     using base::LogSeverity;
-    using base::StringPrintf;
     base::LogdLogger l;
-    std::string msg =
-        StringPrintf("=== %s::%s (%s:%d)", test_info.test_suite_name(),
-                     test_info.name(), test_info.file(), test_info.line());
+    std::string msg = StrCat("=== ", test_info.test_suite_name(),
+                             "::", test_info.name(), " (", test_info.file(),
+                             ":", std::to_string(test_info.line()), ")");
     l(LogId::MAIN, LogSeverity::INFO, "ApexTestCases", __FILE__, __LINE__,
       msg.c_str());
 #else
