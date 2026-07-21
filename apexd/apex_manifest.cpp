@@ -15,7 +15,9 @@
  */
 
 #include "apex_manifest.h"
+
 #include <android-base/file.h>
+#include <android-base/strings.h>
 
 #include <cctype>
 #include <memory>
@@ -23,6 +25,7 @@
 
 using android::base::Error;
 using android::base::Result;
+using android::base::StrCat;
 using ::apex::proto::ApexManifest;
 
 namespace android {
@@ -64,7 +67,8 @@ Result<ApexManifest> ParseManifest(const std::string& content) {
 }
 
 std::string GetPackageId(const ApexManifest& apex_manifest) {
-  return apex_manifest.name() + "@" + std::to_string(apex_manifest.version());
+  return StrCat(apex_manifest.name(), "@",
+                std::to_string(apex_manifest.version()));
 }
 
 Result<ApexManifest> ReadManifest(const std::string& path) {

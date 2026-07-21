@@ -18,6 +18,7 @@
 
 #include <android-base/file.h>
 #include <android-base/result.h>
+#include <android-base/strings.h>
 #include <android-base/unique_fd.h>
 #include <libdm/dm.h>
 #include <libfiemap/split_fiemap_writer.h>
@@ -42,6 +43,7 @@ using android::base::ErrnoError;
 using android::base::Error;
 using android::base::RemoveFileIfExists;
 using android::base::Result;
+using android::base::StrCat;
 using android::base::unique_fd;
 using android::dm::DeviceMapper;
 using android::dm::DmDeviceState;
@@ -125,12 +127,12 @@ std::string AllocateNewName(const std::vector<std::string>& known_names,
   // Find free slot for the "base_name"
   for (auto i = 0; i < count; i++) {
     std::string new_name =
-        base_name + "_" + std::to_string(i) + kDmLinearApexSuffix;
+        StrCat(base_name, "_", std::to_string(i), kDmLinearApexSuffix);
     if (std::ranges::find(known_names, new_name) == known_names.end()) {
       return new_name;
     }
   }
-  return base_name + "_" + std::to_string(count) + kDmLinearApexSuffix;
+  return StrCat(base_name, "_", std::to_string(count), kDmLinearApexSuffix);
 }
 
 Result<void> WriteImageList(const std::vector<ApexListEntry>& list,
@@ -210,7 +212,7 @@ Result<ApexStorageMetadata> ApexStorageMetadata_Load(
 
 Result<void> ApexStorageMetadata_Save(const ApexStorageMetadata& metadata,
                                       const std::string& filename) {
-  auto temp_filename = filename + ".tmp";
+  auto temp_filename = StrCat(filename, ".tmp");
 
   std::string content;
   if (!metadata.SerializeToString(&content)) {
@@ -374,7 +376,7 @@ Result<DmDevice> CreateDmLinear(const std::string& name,
 
 Result<std::unique_ptr<SplitFiemap>> OpenOrCreateApexStorage(
     const std::string& data_dir, uint64_t initial_size) {
-  auto storage_path = data_dir + "/apex.img";
+  auto storage_path = StrCat(data_dir, "/apex.img");
   auto storage = SplitFiemap::Open(storage_path);
   if (!storage) {
     storage = SplitFiemap::Create(storage_path, initial_size,
@@ -387,7 +389,7 @@ Result<std::unique_ptr<SplitFiemap>> OpenOrCreateApexStorage(
 }
 
 void DeleteApexStorage(const std::string& data_dir) {
-  auto storage_path = data_dir + "/apex.img";
+  auto storage_path = StrCat(data_dir, "/apex.img");
   std::string err;
   if (!SplitFiemap::RemoveSplitFiles(storage_path, &err)) {
     LOG(ERROR) << "Failed to delete apex.img: " << err;
@@ -466,7 +468,7 @@ ApexStoragePerImageCreator::~ApexStoragePerImageCreator() {
 
 Result<std::vector<Interval>> ApexStoragePerImageCreator::CreateImage(
     const std::string& image_name, uint64_t size) {
-  auto storage_path = data_dir + "/" + image_name;
+  auto storage_path = StrCat(data_dir, "/", image_name);
   auto storage = SplitFiemap::Create(storage_path, size, 0);
   if (!storage) {
     return Error() << "Failed to create APEX storage for " << image_name << " ("
@@ -611,7 +613,7 @@ Result<void> ApexImageManager::DeleteImage(const std::string& image) {
   metadata.add_deleted_images(image);
 
   if (HasApexStoragePerImage(metadata)) {
-    auto storage_path = data_dir_ + "/" + image;
+    auto storage_path = StrCat(data_dir_, "/", image);
     std::string message;
     if (!SplitFiemap::RemoveSplitFiles(storage_path, &message)) {
       return Error() << "Failed to delete image " << image << ": " << message;
@@ -758,14 +760,14 @@ Result<void> ApexImageManager::UnmapImageIfExists(const std::string& image) {
 std::string ApexImageManager::GetApexListFile(ApexListType list_type) const {
   switch (list_type) {
     case ApexListType::ACTIVE:
-      return metadata_dir_ + "/active";
+      return StrCat(metadata_dir_, "/active");
     case ApexListType::BACKUP:
-      return metadata_dir_ + "/backup";
+      return StrCat(metadata_dir_, "/backup");
   }
 }
 
 std::string ApexImageManager::GetApexStorageMetadataPath() const {
-  return metadata_dir_ + "/apex.img.metadata";
+  return StrCat(metadata_dir_, "/apex.img.metadata");
 }
 
 Result<void> ApexImageManager::BackupApexList() {
@@ -796,7 +798,7 @@ Result<void> ApexImageManager::UpdateApexList(
   // Write to a tempfile first and then rename it to target name to avoid
   // losing an existing file or half-written file.
 
-  auto tempfile = listfile + ".tmp";
+  auto tempfile = StrCat(listfile, ".tmp");
   OR_RETURN(WriteImageList(list, tempfile));
 
   auto cleanup = base::make_scope_guard([&]() {

@@ -67,7 +67,7 @@ android::base::Result<ClassPath> ClassPath::DeriveClassPath(
   auto rc = logwrap_fork_execvp(arraysize(argv), argv, nullptr, false, LOG_ALOG,
                                 false, nullptr);
   if (rc != 0) {
-    return Error() << "Running derive_classpath failed; binary path: " +
+    return Error() << "Running derive_classpath failed; binary path: " <<
                           binary_path;
   }
 

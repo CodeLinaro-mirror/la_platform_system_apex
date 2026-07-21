@@ -27,9 +27,9 @@
 #include "apexd_utils.h"
 
 using android::base::Error;
-using android::base::Result;
 using android::base::Join;
-using android::base::StartsWith;
+using android::base::Result;
+using android::base::StrCat;
 
 namespace android::apex {
 
@@ -37,7 +37,7 @@ using apexd_private::GetActiveMountPoint;
 
 static Result<bool> HasVintfIn(std::span<const std::string> apex_mounts) {
   for (const auto& mount : apex_mounts) {
-    if (OR_RETURN(PathExists(mount + "/etc/vintf"))) return true;
+    if (OR_RETURN(PathExists(StrCat(mount, "/etc/vintf")))) return true;
   }
   return false;
 }
@@ -91,8 +91,8 @@ Result<std::map<std::string, std::vector<std::string>>> CheckVintf(
       apex_paths.push_back(apex.GetPath());
       apex_names.push_back(apex.GetManifest().name());
     }
-    std::string apex_context = "APEXes: [" + Join(apex_paths, ", ") + "] (" +
-                               Join(apex_names, ", ") + ")";
+    std::string apex_context = StrCat("APEXes: [", Join(apex_paths, ", "),
+                                      "] (", Join(apex_names, ", "), ")");
 
     if (ret == vintf::INCOMPATIBLE) {
       return Error() << "CheckVintf failed: not compatible for "

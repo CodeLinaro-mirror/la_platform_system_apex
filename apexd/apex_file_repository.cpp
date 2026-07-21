@@ -40,6 +40,7 @@ using android::base::EndsWith;
 using android::base::Error;
 using android::base::GetProperty;
 using android::base::Result;
+using android::base::StrCat;
 using ::apex::proto::ApexBlocklist;
 
 namespace android {
@@ -56,7 +57,7 @@ std::string ConsumeApexPackageSuffix(const std::string& path) {
 std::string GetApexSelectFilenameFromProp(
     const std::vector<std::string>& prefixes, const std::string& apex_name) {
   for (const std::string& prefix : prefixes) {
-    const std::string& filename = GetProperty(prefix + apex_name, "");
+    const std::string& filename = GetProperty(StrCat(prefix, apex_name), "");
     if (filename != "") {
       return ConsumeApexPackageSuffix(filename);
     }
@@ -313,7 +314,7 @@ Result<int> ApexFileRepository::AddBlockApex(
     const auto& apex_config = metadata->apexes(i);
 
     const std::string apex_path =
-        *block_disk_path_ + std::to_string(i + kFirstApexPartition);
+        StrCat(*block_disk_path_, std::to_string(i + kFirstApexPartition));
 
     auto apex_ready = WaitForFile(apex_path, kBlockApexWaitTime);
     if (!apex_ready.has_value()) {
