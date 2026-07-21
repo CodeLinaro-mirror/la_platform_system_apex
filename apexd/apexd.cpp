@@ -338,7 +338,7 @@ Result<void> VerifyMountedImage(const ApexFile& apex,
   // Verify that apex_manifest.pb inside mounted image matches the one in the
   // outer .apex container.
   Result<ApexManifest> verified_manifest =
-      ReadManifest(mount_point + "/" + kManifestFilenamePb);
+      ReadManifest(StrCat(mount_point, "/", kManifestFilenamePb));
   if (!verified_manifest.has_value()) {
     return verified_manifest.error();
   }
@@ -413,9 +413,9 @@ Result<DmDevice> CreateDmLinearForBlockApex(const ApexFile& apex,
     return Error() << "Cannot create mount point without image offset and size";
   }
   Interval extent{*apex.GetImageOffset(), *apex.GetImageSize()};
-  auto dev = OR_RETURN(CreateDmLinear(device_name + kDmLinearPayloadSuffix,
-                                      apex.GetPath(), {extent},
-                                      /*read_only=*/true));
+  auto dev = OR_RETURN(CreateDmLinear(
+      StrCat(device_name, kDmLinearPayloadSuffix), apex.GetPath(), {extent},
+      /*read_only=*/true));
   OR_RETURN(loop::ConfigureReadAhead(dev.GetDevPath()));
   return std::move(dev);
 }
@@ -430,7 +430,7 @@ Result<DmDevice> CreateDmLinearForPayload(const ApexFile& apex) {
   if (!image_name) {
     return Error() << "Not a pinned apex: " << apex.GetPath();
   }
-  auto device_name = *image_name + kDmLinearPayloadSuffix;
+  auto device_name = StrCat(*image_name, kDmLinearPayloadSuffix);
   // Use the existing device if any. Note that an active mount is still used by
   // other processes that are running in a cloned mount namespace (b/467824824).
   // In such case, device-mapper devices used by the mount can't be deleted
@@ -466,7 +466,7 @@ Result<MountedApexData> MountPackageImpl(const ApexFile& apex,
                                          int32_t loop_id,
                                          const std::string& device_name,
                                          bool verify_image, bool reuse_device) {
-  auto tag = "MountPackageImpl: " + apex.GetManifest().name();
+  auto tag = StrCat("MountPackageImpl: ", apex.GetManifest().name());
   ATRACE_NAME(tag.c_str());
   if (apex.IsCompressed()) {
     return Error() << "Cannot directly mount compressed APEX "
@@ -783,7 +783,7 @@ auto RunVerifyFnInsideTempMounts(std::span<const ApexFile> apex_files,
     auto mount_point =
         apexd_private::GetPackageTempMountPoint(apex.GetManifest());
     auto package_id = GetPackageId(apex.GetManifest());
-    auto device_name = package_id + ".tmp";
+    auto device_name = StrCat(package_id, ".tmp");
 
     LOG(DEBUG) << "Temp mounting " << package_id << " to " << mount_point;
     auto data = OR_RETURN(MountPackageImpl(apex, mount_point, loop::kFreeLoopId,
@@ -1360,8 +1360,8 @@ Result<std::vector<std::string>> ScanApexFilesInSessionDirs(
   // Find apex files in the staging directory
   std::vector<std::string> apex_file_paths;
   for (int id_to_scan : ids_to_scan) {
-    std::string session_dir_path = std::string(gConfig->staged_session_dir) +
-                                   "/session_" + std::to_string(id_to_scan);
+    std::string session_dir_path = StrCat(
+        gConfig->staged_session_dir, "/session_", std::to_string(id_to_scan));
     Result<std::vector<std::string>> scan =
         FindFilesBySuffix(session_dir_path, {kApexPackageSuffix});
     if (!scan.has_value()) {
@@ -3583,10 +3583,10 @@ Result<VerificationResult> VerifyPackageNonStagedInstall(
       return {};
     }
     VerificationResult result;
-    if (access((mount_point + "/app").c_str(), F_OK) == 0) {
+    if (access(StrCat(mount_point, "/app").c_str(), F_OK) == 0) {
       return Error() << apex_file.GetPath() << " contains app inside";
     }
-    if (access((mount_point + "/priv-app").c_str(), F_OK) == 0) {
+    if (access(StrCat(mount_point, "/priv-app").c_str(), F_OK) == 0) {
       return Error() << apex_file.GetPath() << " contains priv-app inside";
     }
     result.apex_hals =
@@ -3693,7 +3693,7 @@ Result<void> UnloadApexFromInit(const std::string& apex_name) {
     return Error() << "Failed to set " << kCtlApexUnloadSysprop << " to "
                    << apex_name;
   }
-  SetProperty("apex." + apex_name + ".ready", "false");
+  SetProperty(StrCat("apex.", apex_name, ".ready"), "false");
   return {};
 }
 
@@ -3705,7 +3705,7 @@ Result<void> LoadApexFromInit(const std::string& apex_name) {
     return Error() << "Failed to set " << kCtlApexLoadSysprop << " to "
                    << apex_name;
   }
-  SetProperty("apex." + apex_name + ".ready", "true");
+  SetProperty(StrCat("apex.", apex_name, ".ready"), "true");
   return {};
 }
 
@@ -3758,8 +3758,8 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
     return new_id_minor.error();
   }
 
-  std::string new_id = GetPackageId(temp_apex->GetManifest()) + "_" +
-                       std::to_string(*new_id_minor);
+  std::string new_id = StrCat(GetPackageId(temp_apex->GetManifest()), "_",
+                              std::to_string(*new_id_minor));
 
   // Before unmounting the current apex, unload it from the init process:
   // terminates services started from the apex and init scripts read from the
@@ -3790,8 +3790,8 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
 
     // We can't really rely on the fact that dm-verity device backing up
     // previously active APEX is still around. We need to create a new one.
-    std::string old_new_id = GetPackageId(temp_apex->GetManifest()) + "_" +
-                             std::to_string(*new_id_minor + 1);
+    std::string old_new_id = StrCat(GetPackageId(temp_apex->GetManifest()), "_",
+                                    std::to_string(*new_id_minor + 1));
     auto res = ActivatePackageImpl(*cur_apex, loop::kFreeLoopId, old_new_id,
                                    /* reuse_device= */ false);
     if (!res.has_value()) {
@@ -3904,7 +3904,7 @@ Result<ApexFile> InstallPackage(const std::string& package_path, bool force)
     if (auto image = GetImageManager()->FindPinnedApex(*cur_apex); image) {
       // If the payload DM is still alive, don't delete the backing image
       auto& dm = DeviceMapper::Instance();
-      auto payload_device_name = image.value() + kDmLinearPayloadSuffix;
+      auto payload_device_name = StrCat(image.value(), kDmLinearPayloadSuffix);
       if (auto info = dm.GetDetailedInfo(payload_device_name);
           info.has_value()) {
         LOG(ERROR) << "Can't delete old apex because its payload ("

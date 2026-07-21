@@ -46,6 +46,7 @@
 
 using android::base::Join;
 using android::base::Result;
+using android::base::StrCat;
 
 namespace android {
 namespace apex {
@@ -57,7 +58,7 @@ using BinderStatus = ::android::binder::Status;
 BinderStatus CheckCallerIsRoot(const std::string& name) {
   uid_t uid = IPCThreadState::self()->getCallingUid();
   if (uid != AID_ROOT) {
-    std::string msg = "Only root is allowed to call " + name;
+    std::string msg = StrCat("Only root is allowed to call ", name);
     return BinderStatus::fromExceptionCode(BinderStatus::EX_SECURITY,
                                            String8(msg.c_str()));
   }
@@ -67,7 +68,8 @@ BinderStatus CheckCallerIsRoot(const std::string& name) {
 BinderStatus CheckCallerSystemOrRoot(const std::string& name) {
   uid_t uid = IPCThreadState::self()->getCallingUid();
   if (uid != AID_ROOT && uid != AID_SYSTEM) {
-    std::string msg = "Only root and system_server are allowed to call " + name;
+    std::string msg =
+        StrCat("Only root and system_server are allowed to call ", name);
     return BinderStatus::fromExceptionCode(BinderStatus::EX_SECURITY,
                                            String8(msg.c_str()));
   }
@@ -77,8 +79,8 @@ BinderStatus CheckCallerSystemOrRoot(const std::string& name) {
 BinderStatus CheckCallerSystemKsOrRoot(const std::string& name) {
   uid_t uid = IPCThreadState::self()->getCallingUid();
   if (uid != AID_ROOT && uid != AID_SYSTEM && uid != AID_KEYSTORE) {
-    std::string msg =
-        "Only root, keystore, and system_server are allowed to call " + name;
+    std::string msg = StrCat(
+        "Only root, keystore, and system_server are allowed to call ", name);
     return BinderStatus::fromExceptionCode(BinderStatus::EX_SECURITY,
                                            String8(msg.c_str()));
   }
@@ -138,7 +140,7 @@ class ApexService : public BnApexService {
 
 BinderStatus CheckDebuggable(const std::string& name) {
   if (!::android::base::GetBoolProperty("ro.debuggable", false)) {
-    std::string tmp = name + " unavailable on non-debuggable builds";
+    std::string tmp = StrCat(name, " unavailable on non-debuggable builds");
     return BinderStatus::fromExceptionCode(BinderStatus::EX_SECURITY,
                                            String8(tmp.c_str()));
   }
@@ -800,8 +802,8 @@ status_t ApexService::dump(int fd, const Vector<String16>& /*args*/) {
   BinderStatus status = getActivePackages(&list);
   dprintf(fd, "ACTIVE PACKAGES:\n");
   if (!status.isOk()) {
-    std::string msg = StringLog() << "Failed to retrieve packages: "
-                                  << status.toString8().c_str() << std::endl;
+    std::string msg = StrCat("Failed to retrieve packages: ",
+                             status.toString8().c_str(), "\n");
     dprintf(fd, "%s", msg.c_str());
     return BAD_VALUE;
   } else {
@@ -815,28 +817,28 @@ status_t ApexService::dump(int fd, const Vector<String16>& /*args*/) {
   std::vector<ApexSession> sessions = GetSessionManager()->GetSessions();
 
   for (const auto& session : sessions) {
-    std::string child_ids_str = "";
+    std::string child_ids_str;
     auto child_ids = session.GetChildSessionIds();
     if (child_ids.size() > 0) {
       child_ids_str = "Child IDs:";
       for (auto childSessionId : session.GetChildSessionIds()) {
-        child_ids_str += " " + std::to_string(childSessionId);
+        child_ids_str += StrCat(" ", std::to_string(childSessionId));
       }
     }
-    std::string revert_reason = "";
+    std::string revert_reason;
     const auto& crashing_native_process = session.GetCrashingNativeProcess();
     if (!crashing_native_process.empty()) {
-      revert_reason = " Revert Reason: " + crashing_native_process;
+      revert_reason = StrCat(" Revert Reason: ", crashing_native_process);
     }
-    std::string error_message_dump = "";
+    std::string error_message_dump;
     const auto& error_message = session.GetErrorMessage();
     if (!error_message.empty()) {
-      error_message_dump = " Error Message: " + error_message;
+      error_message_dump = StrCat(" Error Message: ", error_message);
     }
-    std::string msg =
-        StringLog() << "Session ID: " << session.GetId() << child_ids_str
-                    << " State: " << SessionState_State_Name(session.GetState())
-                    << revert_reason << error_message_dump << std::endl;
+    std::string msg = StrCat(
+        "Session ID: ", std::to_string(session.GetId()), child_ids_str,
+        " State: ", SessionState_State_Name(session.GetState()), revert_reason,
+        error_message_dump, "\n");
     dprintf(fd, "%s", msg.c_str());
   }
 
@@ -930,7 +932,7 @@ status_t ApexService::shellCommand(int in, int out, int err,
       std::string revert_reason = "";
       std::string crashing_native_process = session_info.crashingNativeProcess;
       if (!crashing_native_process.empty()) {
-        revert_reason = " revertReason: " + crashing_native_process;
+        revert_reason = StrCat(" revertReason: ", crashing_native_process);
       }
       std::string msg = StringLog()
                         << "session_info: "

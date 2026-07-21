@@ -248,7 +248,7 @@ class ApexServiceTest : public ::testing::Test {
         default:
           tmp = "[other]";
       }
-      ret.push_back(tmp.append(entry.path().filename()));
+      ret.push_back(StrCat(tmp, entry.path().filename().string()));
     });
     CHECK(status.has_value())
         << "Failed to list " << path << " : " << status.error();
