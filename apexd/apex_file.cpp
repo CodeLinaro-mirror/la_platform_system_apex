@@ -138,6 +138,17 @@ Result<ApexFile> ApexFile::Open(const std::string& path) {
                      << "\" (compressed payload) in package " << path << ": "
                      << ErrorCodeString(ret);
     }
+
+    if (entry.method != kCompressStored) {
+      return Error() << "Invalid format: " << kImageFilename
+                     << " is not STORED";
+    }
+    if ((entry.offset % 4096) != 0) {
+      return Error() << "Invalid format: " << kImageFilename
+                     << " is not aligned to 4096 (current offset="
+                     << "0x" << std::hex << entry.offset << ")";
+    }
+
     image_offset = entry.offset;
     image_size = entry.uncompressed_length;
 
