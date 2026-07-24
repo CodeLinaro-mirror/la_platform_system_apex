@@ -407,35 +407,6 @@ java_genrule {
 }
 
 java_genrule {
-    name: "apex.apexd_test_compressed_payload",
-    out: ["apex.apexd_test_compressed_payload.apex"],
-    srcs: [":apex.apexd_test_erofs"],
-    tools: [
-        "apex_fix",
-        "soong_zip",
-    ],
-    cmd: "unzip -q $(in) -d $(genDir) && " +
-        "$(location soong_zip) -d -C $(genDir) -D $(genDir) " +
-        "-o $(out) && " +
-        "$(location apex_fix) $(out)",
-}
-
-java_genrule {
-    name: "apex.apexd_test_misaligned_payload",
-    out: ["apex.apexd_test_misaligned_payload.apex"],
-    srcs: [":apex.apexd_test_erofs"],
-    tools: [
-        "apex_fix",
-        "soong_zip",
-    ],
-    cmd: "unzip -q $(in) -d $(genDir) && " +
-        "$(location soong_zip) -d -C $(genDir) -D $(genDir) " +
-        "-s apex_payload.img " +
-        "-o $(out) && " +
-        "$(location apex_fix) $(out)",
-}
-
-java_genrule {
     // Generates an apex which has same module name as apex.apexd_test.apex, but
     // is actually signed with a different key.
     name: "gen_key_mismatch_apex",
@@ -546,8 +517,6 @@ cc_test {
         ":apex.apexd_test_nocode",
         ":apex.apexd_test_v2",
         ":apex.apexd_test_v3",
-        ":apex.apexd_test_compressed_payload",
-        ":apex.apexd_test_misaligned_payload",
         ":apex.corrupted_b146895998",
         ":gen_key_mismatch_apex",
         ":gen_key_mismatch_apex_v2",
