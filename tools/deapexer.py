@@ -153,20 +153,6 @@ class Apex(object):
     self._apex = args.apex
     self._tempdir = tempfile.mkdtemp()
     with zipfile.ZipFile(self._apex, 'r') as zip_ref:
-      # Validate the file format
-      try:
-        payload_info = zip_ref.getinfo('apex_payload.img')
-      except KeyError:
-        sys.exit(f'apex_payload.img is missing in {self._apex}')
-      if payload_info.compress_type != zipfile.ZIP_STORED:
-        sys.exit('Invalid format: apex_payload.img is not STORED')
-      with zip_ref.open(payload_info) as _:
-        payload_offset = zip_ref.fp.tell()
-        if (payload_offset % 4096) != 0:
-          sys.exit(
-              'Invalid format: apex_payload.img is not aligned to 4096'
-              f' (current offset={payload_offset})'
-          )
       self._payload = zip_ref.extract('apex_payload.img', path=self._tempdir)
     self._payload_fs_type = RetrieveFileSystemType(self._payload)
 

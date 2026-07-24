@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-#include "apex_file.h"
+#include <limits>
+#include <string>
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
-#include <android-base/result-gmock.h>
 #include <android-base/scopeguard.h>
 #include <android-base/strings.h>
 #include <gmock/gmock.h>
@@ -26,17 +26,12 @@
 #include <libavb/libavb.h>
 #include <ziparchive/zip_archive.h>
 
-#include <limits>
-#include <string>
-
+#include "apex_file.h"
 #include "apexd_test_utils.h"
 #include "apexd_utils.h"
 
 using android::base::GetExecutableDirectory;
 using android::base::Result;
-using android::base::testing::HasError;
-using android::base::testing::WithMessage;
-using testing::HasSubstr;
 
 static const std::string kTestDataDir = GetExecutableDirectory() + "/";
 
@@ -358,18 +353,6 @@ TEST(ApexFileTest, OriginalApexDigest) {
   ASSERT_EQ(digest->root_digest,
             capex->GetManifest().capexmetadata().originalapexdigest());
 }
-
-TEST(ApexFileTest, ApexPayloadInvalidFormat) {
-  ASSERT_THAT(
-      ApexFile::Open(kTestDataDir + "apex.apexd_test_compressed_payload.apex"),
-      HasError(WithMessage(
-          HasSubstr("Invalid format: apex_payload.img is not STORED"))));
-  ASSERT_THAT(
-      ApexFile::Open(kTestDataDir + "apex.apexd_test_misaligned_payload.apex"),
-      HasError(WithMessage(
-          HasSubstr("Invalid format: apex_payload.img is not aligned"))));
-}
-
 }  // namespace
 }  // namespace apex
 }  // namespace android
