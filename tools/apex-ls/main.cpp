@@ -20,7 +20,9 @@
 #include <android-base/unique_fd.h>
 #include <apex_file.h>
 #include <fcntl.h>
+#include <getopt.h>
 #include <sys/sendfile.h>
+#include <unistd.h>
 
 #include <iostream>
 #include <map>
@@ -41,8 +43,20 @@ using namespace std::string_literals;
 
 struct Args {
   std::string apex_file;
-  bool show_security_context;
+  bool show_security_context = false;
+  bool show_symlink = false;
 };
+
+char GetFileTypeChar(mode_t mode) {
+  if (S_ISDIR(mode)) return 'd';
+  if (S_ISLNK(mode)) return 'l';
+  if (S_ISREG(mode)) return '-';
+  if (S_ISCHR(mode)) return 'c';
+  if (S_ISBLK(mode)) return 'b';
+  if (S_ISFIFO(mode)) return 'p';
+  if (S_ISSOCK(mode)) return 's';
+  return '-';
+}
 
 Result<void> PrintList(Args args) {
   auto apex_file = OR_RETURN(ApexFile::Open(args.apex_file));
@@ -84,9 +98,20 @@ Result<void> PrintList(Args args) {
   }
 
   for (const auto& entry : OR_RETURN(lister[fs_type](temp_file.path))) {
-    std::cout << entry.path;
-    if (args.show_security_context) {
-      std::cout << " " << entry.security_context;
+    if (args.show_symlink) {
+      std::cout << GetFileTypeChar(entry.mode) << " ";
+      if (args.show_security_context) {
+        std::cout << entry.security_context << " ";
+      }
+      std::cout << entry.path;
+      if (S_ISLNK(entry.mode)) {
+        std::cout << " -> " << entry.symlink_target;
+      }
+    } else {
+      std::cout << entry.path;
+      if (args.show_security_context) {
+        std::cout << " " << entry.security_context;
+      }
     }
     std::cout << "\n";
   }
@@ -94,20 +119,38 @@ Result<void> PrintList(Args args) {
 }
 
 Result<Args> ParseArgs(std::vector<std::string> args) {
-  if (args.size() == 2) {
-    return Args{
-        .apex_file = args[1],
-        .show_security_context = false,
-    };
+  Args result_args;
+  std::vector<char*> argv;
+  argv.reserve(args.size() + 1);
+  for (auto& arg : args) {
+    argv.push_back(arg.data());
   }
-  if (args.size() == 3 && args[1] == "-Z") {
-    return Args{
-        .apex_file = args[2],
-        .show_security_context = true,
-    };
+  argv.push_back(nullptr);
+
+  optind = 1;
+  int opt;
+  while ((opt = getopt(static_cast<int>(args.size()), argv.data(), "lZ")) !=
+         -1) {
+    switch (opt) {
+      case 'l':
+        result_args.show_symlink = true;
+        break;
+      case 'Z':
+        result_args.show_security_context = true;
+        break;
+      default:
+        return Error() << "Invalid args\n"
+                       << "usage: " << args[0] << " [-l] [-Z] APEX_FILE\n";
+    }
   }
-  return Error() << "Invalid args\n"
-                 << "usage: " << args[0] << " [-Z] APEX_FILE\n";
+
+  if (optind + 1 != static_cast<int>(args.size())) {
+    return Error() << "Invalid args\n"
+                   << "usage: " << args[0] << " [-l] [-Z] APEX_FILE\n";
+  }
+
+  result_args.apex_file = argv[optind];
+  return result_args;
 }
 
 Result<void> TryMain(std::vector<std::string> args) {

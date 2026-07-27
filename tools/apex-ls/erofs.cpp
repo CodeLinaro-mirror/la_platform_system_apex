@@ -24,6 +24,7 @@
 #include <erofs/config.h>
 #include <erofs/dir.h>
 #include <erofs/inode.h>
+#include <erofs/internal.h>
 #pragma GCC diagnostic pop
 
 #include <filesystem>
@@ -89,21 +90,35 @@ Result<Entry> ReadEntry(struct erofs_sb_info* sbi, const fs::path& path) {
     entry_path += '/';
   }
 
+  std::string symlink_target;
+  if (S_ISLNK(mode)) {
+    if (inode.i_size > 4096) {
+      return Error() << "symlink target too large: " << inode.i_size;
+    }
+    symlink_target.resize(inode.i_size);
+    err = erofs_pread(&inode, symlink_target.data(), inode.i_size, 0);
+    if (err < 0) {
+      return Error() << "failed to read symlink target for " << path << ": "
+                     << erofs_strerror(err);
+    }
+  }
+
   // read security context
   char security_context[256];
   err = erofs_getxattr(&inode, "security.selinux", security_context,
-                       sizeof(security_context));
+                       sizeof(security_context) - 1);
   if (err < 0) {
     return Error() << "failed to get security context of " << path << ": "
                    << erofs_strerror(err);
   }
+  security_context[err] = '\0';
 
   // free memory allocated by erofs_getxattr
   if (inode.xattr_shared_xattrs) {
     free(inode.xattr_shared_xattrs);
     inode.xattr_shared_xattrs = nullptr;
   }
-  return Entry{mode, entry_path, security_context};
+  return Entry{mode, entry_path, security_context, symlink_target};
 }
 
 }  // namespace

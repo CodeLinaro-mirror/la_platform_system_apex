@@ -71,7 +71,10 @@ Result<std::string> GetXattr(ext2_filsys fs, ext2_ino_t ino,
     return Error() << "failed to get xattr " << key << ": "
                    << error_message(err);
   }
-  std::string value = buf;
+  std::string value(buf, buflen);
+  if (!value.empty() && value.back() == '\0') {
+    value.pop_back();
+  }
   ext2fs_free_mem(&buf);
 
   return value;
@@ -134,10 +137,39 @@ Result<Entry> ReadEntry(ext2_filsys fs, const fs::path& path) {
     entry_path += '/';
   }
 
+  std::string symlink_target;
+  if (S_ISLNK(mode)) {
+    auto link_size = EXT2_I_SIZE(&inode);
+    if (link_size > 4096) {
+      return Error() << "symlink target too large: " << link_size;
+    }
+    if (ext2fs_is_fast_symlink(&inode) && link_size < sizeof(inode.i_block)) {
+      symlink_target =
+          std::string(reinterpret_cast<char*>(inode.i_block), link_size);
+    } else {
+      ext2_file_t file;
+      err = ext2fs_file_open(fs, ino, 0, &file);
+      if (err) {
+        return Error() << "failed to open symlink file for " << path << ": "
+                       << error_message(err);
+      }
+      auto close_file = make_scope_guard([&] { ext2fs_file_close(file); });
+      std::string buf(link_size, '\0');
+      unsigned int got = 0;
+      err = ext2fs_file_read(file, buf.data(), link_size, &got);
+      if (err) {
+        return Error() << "failed to read symlink file for " << path << ": "
+                       << error_message(err);
+      }
+      buf.resize(got);
+      symlink_target = std::move(buf);
+    }
+  }
+
   // read security context
   auto security_context = OR_RETURN(GetXattr(fs, ino, "security.selinux"));
 
-  return Entry{mode, entry_path, security_context};
+  return Entry{mode, entry_path, security_context, symlink_target};
 }
 
 }  // namespace

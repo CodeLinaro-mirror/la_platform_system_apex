@@ -34,6 +34,8 @@ struct Entry {
   std::string path;
 
   std::string security_context;
+
+  std::string symlink_target;
 };
 
 // Generic lister
