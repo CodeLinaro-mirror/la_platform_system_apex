@@ -34,11 +34,11 @@
 #include <fcntl.h>
 #include <google/protobuf/util/message_differencer.h>
 #include <libavb/libavb.h>
-#include <openssl/sha.h>
 #include <libdm/dm.h>
 #include <libdm/dm_table.h>
 #include <libdm/dm_target.h>
 #include <linux/loop.h>
+#include <openssl/sha.h>
 #include <selinux/android.h>
 #include <stdlib.h>
 #include <sys/inotify.h>
@@ -94,9 +94,7 @@
 #include "apexd_vendor_apex.h"
 #include "apexd_verity.h"
 #include "com_android_apex.h"
-#include "com_android_apex_flags.h"
 
-namespace flags = com::android::apex::flags;
 namespace fs = std::filesystem;
 
 using android::base::boot_clock;
@@ -2885,14 +2883,11 @@ void OnStart() {
     PLOG(ERROR) << "Failed to set " << gConfig->apex_status_sysprop << " to "
                 << kApexStatusStarting;
   }
-  if constexpr (flags::mount_before_data()) {
-    // When started with the feature(mount-before-data) enabled, make sure that
-    // the device never goes back to the migration state even if OnStart() fails
-    // to complete.
-    if (IsMountBeforeDataEnabled()) {
-      android::apex::TouchFile(gConfig->metadata_config_dir,
-                               "mount_before_data");
-    }
+  // When started with the feature(mount-before-data) enabled, make sure that
+  // the device never goes back to the migration state even if OnStart() fails
+  // to complete.
+  if (IsMountBeforeDataEnabled()) {
+    TouchFile(gConfig->metadata_config_dir, "mount_before_data");
   }
 
   // Ask whether we should revert any active sessions; this can happen if
@@ -3228,12 +3223,9 @@ void BootCompletedCleanup() REQUIRES(!gInstallLock) {
     GetImageManager()->ClearDeletedImageNames();
   }
 
-  if constexpr (flags::mount_before_data()) {
-    // Mark "migration done" by creating /metadata/apex/config/mount_before_data
-    if (CanMountBeforeDataOnNextBoot()) {
-      android::apex::TouchFile(gConfig->metadata_config_dir,
-                               "mount_before_data");
-    }
+  // Mark "migration done" by creating /metadata/apex/config/mount_before_data
+  if (CanMountBeforeDataOnNextBoot()) {
+    TouchFile(gConfig->metadata_config_dir, "mount_before_data");
   }
 }
 

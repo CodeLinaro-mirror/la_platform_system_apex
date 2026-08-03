@@ -46,9 +46,7 @@
 
 #include "apexd_private.h"
 #include "apexd_utils.h"
-#include "com_android_apex_flags.h"
 
-namespace flags = com::android::apex::flags;
 using android::base::Basename;
 using android::base::borrowed_fd;
 using android::base::Dirname;
@@ -89,10 +87,8 @@ Result<void> ConfigureScheduler(const std::string& device_path) {
   // If the system default is okay, then let's skip configuration for other loop
   // devices.
   [[clang::no_destroy]] static std::atomic<bool> skip_config{false};
-  if constexpr (flags::mount_before_data()) {
-    if (skip_config.load(std::memory_order_relaxed)) {
-      return {};
-    }
+  if (skip_config.load(std::memory_order_relaxed)) {
+    return {};
   }
 
   ATRACE_NAME("ConfigureScheduler");
@@ -118,10 +114,8 @@ Result<void> ConfigureScheduler(const std::string& device_path) {
   // overhead in kernel
   if (cur_sched_str.find("[none]") != std::string::npos ||
       cur_sched_str.find("[noop]") != std::string::npos) {
-    if constexpr (flags::mount_before_data()) {
-      // Remember this because other loop devices will be same
-      skip_config.store(true, std::memory_order_relaxed);
-    }
+    // Remember this because other loop devices will be same
+    skip_config.store(true, std::memory_order_relaxed);
     return {};
   }
 
@@ -331,21 +325,17 @@ Result<void> ConfigureReadAheadIoctl(base::borrowed_fd device_fd) {
 }
 
 Result<void> ConfigureReadAhead(const std::string& device_path) {
-  if constexpr (flags::mount_before_data()) {
-    unique_fd fd(open(device_path.c_str(), O_RDONLY | O_CLOEXEC));
-    if (fd.get() == -1) {
-      return ErrnoError() << "Failed to open device for RA: " << device_path;
-    }
-    auto result = ConfigureReadAheadIoctl(fd);
-    if (!result.has_value() && result.error().code() == EACCES) {
-      LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
-                      "back to sysfs";
-      return ConfigureReadAheadSysfs(device_path);
-    }
-    return result;
-  } else {
+  unique_fd fd(open(device_path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (fd.get() == -1) {
+    return ErrnoError() << "Failed to open device for RA: " << device_path;
+  }
+  auto result = ConfigureReadAheadIoctl(fd);
+  if (!result.has_value() && result.error().code() == EACCES) {
+    LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
+                    "back to sysfs";
     return ConfigureReadAheadSysfs(device_path);
   }
+  return result;
 }
 
 Result<void> PreAllocateLoopDevices(size_t num) {
@@ -514,14 +504,12 @@ static Result<LoopbackDeviceUniqueFd> ConfigureLoopDevice(
 
 static Result<EmptyLoopDevice> WaitForLoopDevice(int num) {
   std::string device = StrCat("/dev/block/loop", std::to_string(num));
-  if constexpr (flags::mount_before_data()) {
-    // Let's make the node directly
-    if (access(device.c_str(), F_OK) != 0 && errno == ENOENT) {
-      if (auto dev = ReadLoopDevNum(num); dev) {
-        auto st = apexd_private::MakeBlockDeviceNode(
-            device, 0600, *dev, "u:object_r:loop_device:s0");
-        if (!st.has_value()) LOG(ERROR) << st.error();
-      }
+  // Let's make the node directly
+  if (access(device.c_str(), F_OK) != 0 && errno == ENOENT) {
+    if (auto dev = ReadLoopDevNum(num); dev) {
+      auto st = apexd_private::MakeBlockDeviceNode(device, 0600, *dev,
+                                                   "u:object_r:loop_device:s0");
+      if (!st.has_value()) LOG(ERROR) << st.error();
     }
   }
 
@@ -677,17 +665,13 @@ Result<LoopbackDeviceUniqueFd> CreateAndConfigureLoopDevice(
   }
 
   auto run_ra = [&]() -> Result<void> {
-    if constexpr (flags::mount_before_data()) {
-      auto result = ConfigureReadAheadIoctl(loop_device->device_fd);
-      if (!result.has_value() && result.error().code() == EACCES) {
-        LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
-                        "back to sysfs";
-        return ConfigureReadAheadSysfs(loop_device->name);
-      }
-      return result;
-    } else {
+    auto result = ConfigureReadAheadIoctl(loop_device->device_fd);
+    if (!result.has_value() && result.error().code() == EACCES) {
+      LOG(WARNING) << "ConfigureReadAheadIoctl failed with EACCES, falling "
+                      "back to sysfs";
       return ConfigureReadAheadSysfs(loop_device->name);
     }
+    return result;
   };
   auto ra_status = run_ra();
   if (!ra_status.has_value()) {

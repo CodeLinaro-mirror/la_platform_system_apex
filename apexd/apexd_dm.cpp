@@ -23,9 +23,7 @@
 
 #include "apexd_private.h"
 #include "apexd_utils.h"
-#include "com_android_apex_flags.h"
 
-namespace flags = com::android::apex::flags;
 using android::base::ErrnoError;
 using android::base::Error;
 using android::base::Result;
@@ -57,15 +55,13 @@ static Result<DmDevice> CreateDmDeviceInternal(
   }
   auto path = info->GetPath();
 
-  if constexpr (flags::mount_before_data()) {
-    // Let's make the device node directly before falling back to waiting
-    if (access(path.c_str(), F_OK) != 0 && errno == ENOENT) {
-      dev_t dev = info->GetDev();
-      mode_t mode = 0644;
-      const char* context = "u:object_r:apex_dm_device:s0";
-      auto st = apexd_private::MakeBlockDeviceNode(path, mode, dev, context);
-      if (!st.has_value()) LOG(ERROR) << st.error();
-    }
+  // Let's make the device node directly before falling back to waiting
+  if (access(path.c_str(), F_OK) != 0 && errno == ENOENT) {
+    dev_t dev = info->GetDev();
+    mode_t mode = 0644;
+    const char* context = "u:object_r:apex_dm_device:s0";
+    auto st = apexd_private::MakeBlockDeviceNode(path, mode, dev, context);
+    if (!st.has_value()) LOG(ERROR) << st.error();
   }
   OR_RETURN(WaitForFile(path, timeout));
 

@@ -92,7 +92,6 @@ cc_defaults {
         "lib_apex_storage_metadata_proto",
         "lib_microdroid_metadata_proto",
         "libapex",
-        "libapexd_flags",
         "libavb",
         "libdm",
         "libext2_uuid",
@@ -798,19 +797,4 @@ genrule {
     out: [
         "statslog_apex.cpp",
     ],
-}
-
-aconfig_declarations {
-    name: "apexd_flags",
-    package: "com.android.apex.flags",
-    srcs: ["apexd.aconfig"],
-    container: "system",
-}
-
-cc_aconfig_library {
-    name: "libapexd_flags",
-    aconfig_declarations: "apexd_flags",
-    mode: "force-read-only",
-    ramdisk_available: true,
-    recovery_available: true,
 }
