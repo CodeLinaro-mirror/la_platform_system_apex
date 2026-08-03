@@ -57,14 +57,12 @@
 #include "apexd_utils.h"
 #include "apexd_verity.h"
 #include "com_android_apex.h"
-#include "com_android_apex_flags.h"
 
 namespace android {
 namespace apex {
 
 using namespace std::literals;
 namespace fs = std::filesystem;
-namespace flags = com::android::apex::flags;
 
 using MountedApexData = MountedApexDatabase::MountedApexData;
 using android::apex::testing::ApexFileEq;
@@ -217,9 +215,9 @@ class ApexdUnitTest : public ::testing::Test {
         kTestActiveApexSelinuxCtx,
         {{partition_, brand_new_config_dir_}}, /* brand_new_apex_config_dirs */
         checkpoint_file_.c_str(),
-        flags::mount_before_data(),
-        flags::mount_before_data(), /* uses_pinned_apex */
-        true,                       /* file_backed_mount */
+        true, /* mount_before_data */
+        true, /* uses_pinned_apex */
+        true, /* file_backed_mount */
         metadata_config_dir_.c_str(),
     };
   }
@@ -1873,9 +1871,6 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrapOnlyPreInstalledApexes) {
 }
 
 TEST_F(ApexdMountTest, OnOtaChrootBootstrap_ActivatesPinnedApex_UnmountAll) {
-  if constexpr (!flags::mount_before_data()) {
-    GTEST_SKIP() << "mount_before_data flag not set";
-  }
   AddPreInstalledApex("apex.apexd_test.apex");
   auto image = AddPinnedDataApex("apex.apexd_test_v2.apex");
   AddPreInstalledApex("apex.apexd_test_different_app.apex");
@@ -1898,9 +1893,6 @@ TEST_F(ApexdMountTest, OnOtaChrootBootstrap_ActivatesPinnedApex_UnmountAll) {
 }
 
 TEST_F(ApexdMountTest, OnOtaChrootBootstrap_WithStaged_ActivatesPinnedApex) {
-  if constexpr (!flags::mount_before_data()) {
-    GTEST_SKIP() << "mount_before_data flag not set";
-  }
   // preinstalled: V1
   AddPreInstalledApex("apex.apexd_test.apex");
   // pinned data: V1
@@ -5370,9 +5362,6 @@ TEST_F(MountBeforeDataTest, MarkStagedSessionSuccessful) {
 }
 
 TEST_F(MountBeforeDataTest, BootCompletedCleanup_CreatesConfigFile) {
-  if (!flags::mount_before_data()) {
-    GTEST_SKIP() << "mount_before_data is off";
-  }
   ASSERT_EQ(0, OnBootstrap());
   BootCompletedCleanup();
   auto config_file = metadata_config_dir_ + "/mount_before_data";

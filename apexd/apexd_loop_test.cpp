@@ -37,9 +37,7 @@
 #include "apex_file.h"
 #include "apexd_test_utils.h"
 #include "apexd_utils.h"
-#include "com_android_apex_flags.h"
 
-namespace flags = com::android::apex::flags;
 using android::base::unique_fd;
 using android::base::testing::Ok;
 using ::testing::Not;
@@ -132,9 +130,6 @@ TEST(Loop, AliveWhileMounted) {
 }
 
 TEST(Loop, CreateDeviceNodeIfMissing) {
-  if constexpr (!flags::mount_before_data()) {
-    GTEST_SKIP() << "mount_before_data disabled";
-  }
   // This test verifies that CreateAndConfigureLoopDevice can successfully
   // create a loop device even if the corresponding /dev/block/loop[num] node
   // is missing. This is the scenario the change is addressing (to avoid
