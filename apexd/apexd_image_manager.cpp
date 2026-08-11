@@ -188,24 +188,38 @@ Result<std::vector<ApexListEntry>> ReadImageList(const std::string& filename) {
   return list;
 }
 
-Result<ApexStorageMetadata> ApexStorageMetadata_Load(
-    const std::string& filename) {
+std::string SafeSanitize(std::string_view input, size_t max_len) {
+  std::string result;
+  size_t len = std::min(input.size(), max_len);
+  result.reserve(len);
+
+  for (size_t i = 0; i < len; ++i) {
+    unsigned char c = static_cast<unsigned char>(input[i]);
+    result += std::isprint(c) ? static_cast<char>(c) : '.';
+  }
+  return result;
+}
+
+ApexStorageMetadata ApexStorageMetadata_Load(const std::string& filename) {
   unique_fd fd(open(filename.c_str(), O_RDONLY | O_CLOEXEC));
   if (fd < 0) {
-    if (errno == ENOENT) {
-      return {};
+    if (errno != ENOENT) {
+      PLOG(ERROR) << "Failed to open " << filename;
     }
-    return ErrnoError() << "Failed to open " << filename;
+    return {};
   }
 
   std::string content;
   if (!base::ReadFdToString(fd.get(), &content)) {
-    return ErrnoError() << "Failed to read " << filename;
+    PLOG(ERROR) << "Failed to read " << filename;
+    return {};
   }
 
   ApexStorageMetadata metadata;
   if (!metadata.ParseFromString(content)) {
-    return Error() << "Failed to parse " << filename;
+    LOG(ERROR) << "Failed to parse " << filename << " (size: " << content.size()
+               << " bytes)"
+               << ", content_preview=" << SafeSanitize(content, 256);
   }
   return metadata;
 }
@@ -511,8 +525,8 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
     std::span<const ApexFile> apex_files) {
   // The locations (aka extents) where APEX files are stored are handled by
   // ApexStorageMetadata (/metadata/apex/images/apex.img.metadata)
-  auto storage_metadata_path = GetApexStorageMetadataPath();
-  auto metadata = OR_RETURN(ApexStorageMetadata_Load(storage_metadata_path));
+  auto metadata_path = GetApexStorageMetadataPath();
+  auto metadata = ApexStorageMetadata_Load(metadata_path);
 
   // Determine the allocation alignment of pinned files and the bdev path.
   if (metadata.allocation_alignment() == 0 || metadata.data_bdev().empty()) {
@@ -526,7 +540,7 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
               << metadata.data_bdev()
               << ", alloc_unit=" << metadata.allocation_alignment()
               << ", per_apex=" << HasApexStoragePerImage(metadata);
-    OR_RETURN(ApexStorageMetadata_Save(metadata, storage_metadata_path));
+    OR_RETURN(ApexStorageMetadata_Save(metadata, metadata_path));
 
     // If it's small (<= 2 MiB), then let's remove it and use "per-apex" storage
     // instead.
@@ -587,14 +601,14 @@ Result<std::vector<std::string>> ApexImageManager::PinApexFiles(
   }
 
   // Now save the metadata.
-  OR_RETURN(ApexStorageMetadata_Save(metadata, storage_metadata_path));
+  OR_RETURN(ApexStorageMetadata_Save(metadata, metadata_path));
   image_creator->MarkDone();
   return new_images;
 }
 
 Result<void> ApexImageManager::DeleteImage(const std::string& image) {
   auto metadata_path = GetApexStorageMetadataPath();
-  auto metadata = OR_RETURN(ApexStorageMetadata_Load(metadata_path));
+  auto metadata = ApexStorageMetadata_Load(metadata_path);
 
   auto it = std::find_if(
       metadata.images().begin(), metadata.images().end(),
@@ -631,11 +645,9 @@ std::vector<std::string> ApexImageManager::GetAllImages() const {
   std::vector<std::string> images;
   auto metadata_path = GetApexStorageMetadataPath();
   auto metadata = ApexStorageMetadata_Load(metadata_path);
-  if (metadata.has_value()) {
-    images.reserve(metadata->images_size());
-    for (const auto& image : metadata->images()) {
-      images.emplace_back(image.image_name());
-    }
+  images.reserve(metadata.images_size());
+  for (const auto& image : metadata.images()) {
+    images.emplace_back(image.image_name());
   }
   return images;
 }
@@ -669,14 +681,11 @@ Result<void> ApexImageManager::RemoveUnreferencedImages() const {
 void ApexImageManager::ClearDeletedImageNames() const {
   auto metadata_path = GetApexStorageMetadataPath();
   auto metadata = ApexStorageMetadata_Load(metadata_path);
-  if (!metadata.has_value()) {
-    LOG(ERROR) << "Failed to load APEX Storage Metadata: " << metadata.error();
-  }
-  if (metadata->deleted_images().empty()) {
+  if (metadata.deleted_images().empty()) {
     return;
   }
-  metadata->clear_deleted_images();
-  if (auto st = ApexStorageMetadata_Save(*metadata, metadata_path);
+  metadata.clear_deleted_images();
+  if (auto st = ApexStorageMetadata_Save(metadata, metadata_path);
       !st.has_value()) {
     LOG(ERROR) << "Failed to save APEX Storage Metadata: " << st.error();
   }
@@ -718,7 +727,7 @@ std::optional<std::string> ApexImageManager::GetMappedPath(
 Result<ApexImageInfo> ApexImageManager::GetApexImageInfo(
     const std::string& image) {
   auto metadata_path = GetApexStorageMetadataPath();
-  auto metadata = OR_RETURN(ApexStorageMetadata_Load(metadata_path));
+  auto metadata = ApexStorageMetadata_Load(metadata_path);
   return ApexStorageMetadata_GetApexImageInfo(metadata, image);
 }
 
@@ -828,7 +837,7 @@ void InitializeImageManager(ApexImageManager* image_manager) {
 
 Result<void> ApexImageManager::WaitForDataBlockDevice() {
   auto metadata_path = GetApexStorageMetadataPath();
-  auto metadata = OR_RETURN(ApexStorageMetadata_Load(metadata_path));
+  auto metadata = ApexStorageMetadata_Load(metadata_path);
   if (metadata.data_bdev().empty()) {
     return {};
   }

@@ -5252,6 +5252,35 @@ TEST_F(MountBeforeDataTest,
               HasValue(IsEmpty()));
 }
 
+TEST_F(MountBeforeDataTest, CorruptedMetadata_DropStagedSession) {
+  // Given that com.android.apex.test_package@1 is preinstalled
+  ASSERT_EQ(0, OnBootstrap());
+  auto mounts = GetApexMounts();
+
+  // Stage com.android.apex.test_package@2
+  auto session_id = 42;
+  PrepareStagedSession("apex.apexd_test_v2.apex", session_id);
+  ASSERT_THAT(SubmitStagedSession(session_id, {}, false, false, -1), Ok());
+  ASSERT_THAT(MarkStagedSessionReady(session_id), Ok());
+
+  SimulateReboot();
+
+  // During reboot, the metadata is corrupted
+  std::string metadata_file = metadata_images_dir_ + "/apex.img.metadata";
+  ASSERT_TRUE(base::WriteStringToFile("blah", metadata_file));
+
+  // OnBootstrap should succeed
+  ASSERT_THAT(OnBootstrap(), Eq(0));
+
+  // Staged session should have failed.
+  auto session = GetSessionManager()->GetSession(session_id);
+  ASSERT_THAT(session, Ok());
+  ASSERT_EQ(session->GetState(), SessionState::ACTIVATION_FAILED);
+
+  // The preinstalled apex in the session should be activated.
+  ASSERT_THAT(GetApexMounts(), UnorderedElementsAreArray(mounts));
+}
+
 TEST_F(MountBeforeDataTest, OnBootstrapActivatesStagedSessions) {
   // Given that com.android.apex.test_package@1 is preinstalled
   ASSERT_EQ(0, OnBootstrap());
@@ -5288,6 +5317,26 @@ TEST_F(MountBeforeDataTest, OnStartSkipsActivation) {
 
   // Mounts remain unchanged.
   ASSERT_THAT(GetApexMounts(), Eq(mounts));
+}
+
+TEST_F(MountBeforeDataTest, OnBootstrapWorksWithBrokenMetadata) {
+  std::string metadata_file = metadata_images_dir_ + "/apex.img.metadata";
+  ASSERT_TRUE(base::WriteStringToFile("blah", metadata_file));
+
+  ASSERT_EQ(0, OnBootstrap());
+}
+
+TEST_F(MountBeforeDataTest, PinApexFilesFixesBrokenMetadata) {
+  std::string metadata_file = metadata_images_dir_ + "/apex.img.metadata";
+  ASSERT_TRUE(base::WriteStringToFile("blah", metadata_file));
+
+  auto apex = ApexFile::Open(GetTestFile("apex.apexd_test_v2.apex"));
+  ASSERT_THAT(apex, Ok());
+  auto pinned = image_manager_->PinApexFiles(std::vector{*apex});
+  ASSERT_THAT(pinned, HasValue(SizeIs(1)));
+
+  ASSERT_THAT(image_manager_->GetAllImages(),
+              UnorderedElementsAre(pinned->at(0)));
 }
 
 TEST_F(MountBeforeDataTest, BootCompletedCleanup_RemovesInactiveDataApexes) {
