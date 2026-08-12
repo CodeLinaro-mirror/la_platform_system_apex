@@ -60,6 +60,7 @@ static constexpr const char* kExpectedCtsShimFiles[] = {
     "app/CtsShim@AOSP.MASTER/CtsShim.apk",
     "app/CtsShim@MASTER/CtsShim.apk",
     "app/CtsShim@MAIN/CtsShim.apk",
+    "app/CtsShimAddApkToApexDiffCert/CtsShimAddApkToApexDiffCert.apk",
     "app/CtsShimAddApkToApex/CtsShimAddApkToApex.apk",
     "app/CtsShimAddApkToApex@1/CtsShimAddApkToApex.apk",
     "app/CtsShimAddApkToApex@2/CtsShimAddApkToApex.apk",
