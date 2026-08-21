@@ -1,4 +1,0 @@
-./apex_manifest.pb
-./app/CtsShim@MAIN/CtsShim.apk
-./etc/hash.txt
-./priv-app/CtsShimPriv@MAIN/CtsShimPriv.apk
