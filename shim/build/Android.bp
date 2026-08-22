@@ -85,7 +85,6 @@ apex {
         "CtsShimPriv",
     ],
     installable: false,
-    allowed_files: "default_shim_allowed_list2.txt",
     updatable: false,
     payload_fs_type: "ext4",
 }
@@ -102,7 +101,6 @@ apex {
         "CtsShimPriv",
     ],
     installable: false,
-    allowed_files: "default_shim_allowed_list2.txt",
     updatable: false,
     payload_fs_type: "ext4",
 }
@@ -116,7 +114,6 @@ apex {
     key: "com.android.apex.cts.shim.debug.key",
     prebuilts: ["hash_of_dev_null"],
     installable: false,
-    allowed_files: "default_shim_allowed_list3.txt",
     updatable: false,
     payload_fs_type: "ext4",
 }
@@ -129,7 +126,6 @@ apex {
     key: "com.android.apex.cts.shim.key",
     prebuilts: ["hash_of_dev_null"],
     installable: false,
-    allowed_files: "default_shim_allowed_list3.txt",
     updatable: false,
     payload_fs_type: "ext4",
 }
@@ -147,7 +143,6 @@ apex {
         "CtsShimPriv",
     ],
     installable: false,
-    allowed_files: "default_shim_allowed_list2.txt",
     test_only_unsigned_payload: true,
     updatable: false,
     payload_fs_type: "ext4",
@@ -320,7 +315,6 @@ apex {
         "CtsShim",
         "CtsShimPriv",
     ],
-    allowed_files: "default_shim_allowed_list.txt",
     updatable: false,
     payload_fs_type: "ext4",
 }

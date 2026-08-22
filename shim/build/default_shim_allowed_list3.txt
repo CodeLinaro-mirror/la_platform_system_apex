@@ -1,2 +1,0 @@
-./apex_manifest.pb
-./etc/hash.txt
