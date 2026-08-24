@@ -1100,7 +1100,6 @@ TEST_F(
   ASSERT_EQ(1LL, result);
 }
 
-// TODO(b/187864524): cover other negative scenarios.
 TEST_F(ApexdMountTest, InstallPackageRejectsApexWithoutRebootlessSupport) {
   std::string file_path = AddPreInstalledApex("apex.apexd_test.apex");
   ApexFileRepository::GetInstance().AddPreInstalledApex(
